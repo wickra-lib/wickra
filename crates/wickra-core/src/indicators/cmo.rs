@@ -115,7 +115,11 @@ impl Indicator for Cmo {
             // A flat window (no gains and no losses): momentum is exactly zero.
             0.0
         } else {
-            100.0 * (self.sum_gain - self.sum_loss) / denom
+            // Divide first, so a window without losses (or gains) reads
+            // exactly +/-100. The running sums add and subtract, so a side
+            // that left the window can leave a residual of either sign; the
+            // quotient is held to [-1, 1] so that cannot push it past.
+            100.0 * ((self.sum_gain - self.sum_loss) / denom).clamp(-1.0, 1.0)
         };
         self.current = Some(cmo);
         Some(cmo)

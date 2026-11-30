@@ -110,7 +110,8 @@ impl Indicator for MinusDi {
         let di = if tr_v == 0.0 {
             0.0
         } else {
-            100.0 * dm_v / tr_v
+            // Divide first: -DM == TR reads exactly 100.
+            100.0 * (dm_v / tr_v)
         };
         Some(di)
     }

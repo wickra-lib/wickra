@@ -121,7 +121,10 @@ impl Indicator for Smi {
             // is undefined. Hold the previous reading rather than emit inf.
             return self.current;
         }
-        let value = 100.0 * d2 / (r2 / 2.0);
+        // `|close - midpoint| <= range / 2` bar by bar, but the two sides round
+        // differently (a close on the high reads 100.00000000000001) and are
+        // smoothed by separate EMAs. Hold the quotient to [-1, 1].
+        let value = 100.0 * (d2 / (r2 / 2.0)).clamp(-1.0, 1.0);
         self.current = Some(value);
         Some(value)
     }

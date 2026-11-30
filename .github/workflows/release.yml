@@ -340,7 +340,7 @@ jobs:
           python-version: "3.11"
       - name: Sync root README into bindings/python so it ships with the wheel
         shell: bash
-        run: cp README.md bindings/python/README.md
+        run: node .github/scripts/readme-links.mjs README.md bindings/python/README.md
       # The container image comes from quay.io, which has failed whole
       # afternoons (502/504 on the manifest). The first attempt may fail
       # without failing the row; a pause and one identical retry follow, the
@@ -408,7 +408,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Sync root README into bindings/python so it ships in the sdist
-        run: cp README.md bindings/python/README.md
+        run: node .github/scripts/readme-links.mjs README.md bindings/python/README.md
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           working-directory: bindings/python
@@ -695,7 +695,7 @@ jobs:
         # the canonical root README in just before the publish so every
         # registry shows the same project page.
         shell: bash
-        run: cp ../../README.md README.md
+        run: node ../../.github/scripts/readme-links.mjs ../../README.md README.md
         working-directory: bindings/node
 
       - name: Publish main package to npm (idempotent)
@@ -808,7 +808,7 @@ jobs:
         # wasm-pack copies the crate's README.md into the generated pkg/
         # directory it then publishes. Refresh it from the canonical root
         # README right before the build.
-        run: cp README.md bindings/wasm/README.md
+        run: node .github/scripts/readme-links.mjs README.md bindings/wasm/README.md
 
       - name: Build WASM package (bundler target)
         run: wasm-pack build bindings/wasm --target bundler --release --features panic-hook
@@ -821,7 +821,7 @@ jobs:
             const pkg = JSON.parse(fs.readFileSync('package.json'));
             pkg.author = 'kingchenc <support@wickra.org>';
             pkg.repository = { type: 'git', url: 'https://github.com/wickra-lib/wickra' };
-            pkg.homepage = 'https://github.com/wickra-lib/wickra';
+            pkg.homepage = 'https://wickra.org';
             pkg.bugs = { url: 'https://github.com/wickra-lib/wickra/issues' };
             pkg.license = 'MIT OR Apache-2.0';
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
@@ -1141,10 +1141,12 @@ jobs:
           shell: bash
           command: |
             set -eo pipefail
-            # Maven prints its errors on stdout, which the substitution takes;
-            # print it, or a failure here shows nothing in the log.
-            if ! version=$(mvn -B -q -f bindings/java help:evaluate -Dexpression=project.version -DforceStdout); then
-              echo "$version"
+            # The version is read from the pom itself. Asking Maven for it
+            # (help:evaluate) first downloads maven-help-plugin from Central,
+            # and that download is what Central's throttling (429) broke.
+            version=$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).getroot().findtext("{http://maven.apache.org/POM/4.0.0}version", ""))' bindings/java/pom.xml)
+            if [ -z "$version" ]; then
+              echo "::error::bindings/java/pom.xml has no project <version>"
               exit 1
             fi
             url="https://repo1.maven.org/maven2/org/wickra/wickra/${version}/wickra-${version}.pom"

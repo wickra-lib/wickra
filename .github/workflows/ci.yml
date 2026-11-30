@@ -107,6 +107,24 @@ jobs:
         # streaming.
         run: cargo build -p wickra-examples --bins
 
+      - name: Golden fixtures match the core
+        # gen_golden rewrites testdata/golden from the Rust core, so a diff here
+        # means a change moved an indicator without regenerating its fixtures.
+        # Fixtures that only this runner's libm rounds differently are left as
+        # committed, so the tree stays clean unless a value really moved. Linux
+        # only: the fixtures' reference platform.
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo test -p wickra-examples --bin gen_golden
+          cargo run -p wickra-examples --bin gen_golden > /dev/null
+          stale=$(git status --porcelain -- testdata/golden)
+          if [ -n "$stale" ]; then
+            echo "$stale"
+            echo "::error::testdata/golden is stale - run cargo run -p wickra-examples --bin gen_golden and commit the result"
+            exit 1
+          fi
+
   # Every binding is generated or written separately and tested separately, so a
   # method that goes missing in one of them fails nowhere. This compares them to
   # each other, against the shape the C ABI header declares. Pure Python over
