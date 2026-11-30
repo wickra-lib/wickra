@@ -95,7 +95,7 @@ The full indicator catalogue, guides, quickstarts, and API reference live in
 the main repository and documentation site:
 
 - **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (quickstarts, cookbook, TA-Lib migration): <https://docs.wickra.org>
+- **Docs** (WASM quickstart, cookbook, TA-Lib migration): <https://docs.wickra.org/Quickstart-WASM>
 - **Runnable browser examples:** [`examples/wasm/`](https://github.com/wickra-lib/wickra/tree/main/examples/wasm)
 
 Wickra ships native bindings for Python, Node.js, WASM and Rust, plus a
