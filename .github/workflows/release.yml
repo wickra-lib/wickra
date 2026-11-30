@@ -1141,10 +1141,12 @@ jobs:
           shell: bash
           command: |
             set -eo pipefail
-            # Maven prints its errors on stdout, which the substitution takes;
-            # print it, or a failure here shows nothing in the log.
-            if ! version=$(mvn -B -q -f bindings/java help:evaluate -Dexpression=project.version -DforceStdout); then
-              echo "$version"
+            # The version is read from the pom itself. Asking Maven for it
+            # (help:evaluate) first downloads maven-help-plugin from Central,
+            # and that download is what Central's throttling (429) broke.
+            version=$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).getroot().findtext("{http://maven.apache.org/POM/4.0.0}version", ""))' bindings/java/pom.xml)
+            if [ -z "$version" ]; then
+              echo "::error::bindings/java/pom.xml has no project <version>"
               exit 1
             fi
             url="https://repo1.maven.org/maven2/org/wickra/wickra/${version}/wickra-${version}.pom"
