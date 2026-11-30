@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which first downloads maven-help-plugin from Central; under Central's
   throttling (429) that download failed a release's Maven job. The version is
   now read from `bindings/java/pom.xml` directly.
+- **`gen_golden` no longer rewrites fixtures over libm rounding noise.** The
+  fixtures of the 53 indicators in `testdata/golden/libm_dependent.txt` are
+  rewritten only when a value moves by more than 1e-12 relative. Run on
+  Windows or on another glibc release, the generator used to rewrite up to five
+  of them by one to 95 ulp, and every regeneration had to undo that by hand.
+  The Linux CI job now regenerates the fixtures and fails when
+  `testdata/golden` is stale.
 
 ## [2.2.1] - 2026-11-27
 

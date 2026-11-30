@@ -10,10 +10,20 @@
 //! wrong multi-output index) that the math-only core tests cannot see.
 //!
 //! `nan` marks a warmup slot where the indicator returned `None`.
+//!
+//! Fixtures of the indicators listed in `testdata/golden/libm_dependent.txt`
+//! go through a transcendental of the platform math library (`ln`, `sin`,
+//! `atan`, ...), whose last bits differ between libms: Windows' and glibc's,
+//! and one glibc release and the next. Such a fixture is rewritten only when a
+//! value moves by more than [`LIBM_NOISE`]; rounding noise alone leaves the
+//! committed file as it is, on every platform.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
 
 use wickra::{
     AdOscillator, Adx, Atr, AverageDrawdown, AwesomeOscillatorHistogram, Beta, Candle, Ema,
@@ -44,6 +54,45 @@ fn cell(v: Option<f64>) -> String {
     }
 }
 
+/// Relative bound under which a libm-dependent value counts as rounding noise:
+/// `|old - new| <= LIBM_NOISE * max(1, |old|)`, the shape of the runners' own
+/// check. Measured noise is one ulp between glibc releases and up to 95 ulp
+/// (1.7e-14 relative) between Windows and Linux; the runners accept 1e-6 for
+/// these fixtures, so a value kept under this bound still passes everywhere.
+const LIBM_NOISE: f64 = 1e-12;
+
+/// The canonical names listed in `testdata/golden/libm_dependent.txt`.
+static LIBM_DEPENDENT: OnceLock<HashSet<String>> = OnceLock::new();
+
+/// How many libm-dependent fixtures were left as committed although this
+/// platform's libm rounded some of their values differently.
+static KEPT: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether `new` differs from `old` by libm rounding noise only: the same
+/// header, rows and `nan` slots, and every other cell within [`LIBM_NOISE`].
+fn only_libm_noise(old: &str, new: &str) -> bool {
+    old.lines().count() == new.lines().count()
+        && old.lines().zip(new.lines()).all(|(old_row, new_row)| {
+            old_row == new_row
+                || (old_row.split(',').count() == new_row.split(',').count()
+                    && old_row
+                        .split(',')
+                        .zip(new_row.split(','))
+                        .all(|(old_cell, new_cell)| {
+                            old_cell == new_cell || cell_within_noise(old_cell, new_cell)
+                        }))
+        })
+}
+
+fn cell_within_noise(old: &str, new: &str) -> bool {
+    match (old.parse::<f64>(), new.parse::<f64>()) {
+        (Ok(o), Ok(n)) if o.is_finite() && n.is_finite() => {
+            (o - n).abs() <= LIBM_NOISE * o.abs().max(1.0)
+        }
+        _ => false,
+    }
+}
+
 fn write_csv(dir: &Path, name: &str, header: &str, rows: &[String]) {
     let mut out = String::new();
     let _ = writeln!(out, "{header}");
@@ -51,6 +100,15 @@ fn write_csv(dir: &Path, name: &str, header: &str, rows: &[String]) {
         let _ = writeln!(out, "{r}");
     }
     let path = dir.join(format!("{name}.csv"));
+    let libm = name
+        .strip_prefix("g_")
+        .is_some_and(|canonical| LIBM_DEPENDENT.get().is_some_and(|s| s.contains(canonical)));
+    if libm && fs::read_to_string(&path).is_ok_and(|old| old != out && only_libm_noise(&old, &out))
+    {
+        KEPT.fetch_add(1, Ordering::Relaxed);
+        println!("kept {} (libm rounding noise only)", path.display());
+        return;
+    }
     fs::write(&path, out).expect("write fixture");
     println!("wrote {}", path.display());
 }
@@ -59,6 +117,18 @@ fn write_csv(dir: &Path, name: &str, header: &str, rows: &[String]) {
 fn main() {
     let dir = Path::new("testdata/golden");
     fs::create_dir_all(dir).expect("create testdata/golden");
+    let listed = fs::read_to_string(dir.join("libm_dependent.txt"))
+        .expect("read testdata/golden/libm_dependent.txt");
+    LIBM_DEPENDENT
+        .set(
+            listed
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(str::to_owned)
+                .collect(),
+        )
+        .expect("libm list is set once");
 
     let candles: Vec<Candle> = (0..N)
         .map(|i| {
@@ -190,6 +260,10 @@ fn main() {
     emit_resampler_gap(dir, &candles);
     emit_candle_reader_csv(dir, &candles);
     println!("golden fixtures written to {}", dir.display());
+    let kept = KEPT.load(Ordering::Relaxed);
+    if kept > 0 {
+        println!("{kept} libm-dependent fixture(s) kept: they moved by rounding noise only");
+    }
 }
 
 /// Data layer: the CSV candle reader. Writes a source CSV in the reader's required
@@ -4727,5 +4801,42 @@ fn emit_bars(dir: &Path, candles: &[Candle]) {
             })
             .collect();
         write_csv(dir, "g_Footprint", "footprint", &rows);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::only_libm_noise;
+
+    #[test]
+    fn identical_files_are_noise() {
+        assert!(only_libm_noise("x\nnan\n1.5\n", "x\nnan\n1.5\n"));
+    }
+
+    #[test]
+    fn last_bit_differences_are_noise() {
+        // One ulp (glibc vs glibc) and 95 ulp (Windows vs glibc, g_SineWave).
+        assert!(only_libm_noise(
+            "a,b\n0.3,-0.7071067811865476\n",
+            "a,b\n0.30000000000000004,-0.7071067811865475\n"
+        ));
+        assert!(only_libm_noise(
+            "s\n0.5877852522924737\n",
+            "s\n0.5877852522924837\n"
+        ));
+    }
+
+    #[test]
+    fn a_real_change_is_not_noise() {
+        assert!(!only_libm_noise("v\n100\n", "v\n100.0000000001\n"));
+        assert!(!only_libm_noise("v\n0.25\n", "v\n0.2500001\n"));
+    }
+
+    #[test]
+    fn a_changed_shape_is_not_noise() {
+        assert!(!only_libm_noise("v\n1\n", "v\n1\n2\n"));
+        assert!(!only_libm_noise("v\n1\n", "w\n1\n"));
+        assert!(!only_libm_noise("v\n1,2\n", "v\n1\n"));
+        assert!(!only_libm_noise("v\nnan\n", "v\n1\n"));
     }
 }
