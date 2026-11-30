@@ -83,7 +83,9 @@ impl Indicator for WilliamsR {
         if range == 0.0 {
             return Some(-50.0);
         }
-        Some(-100.0 * (hh - candle.close) / range)
+        // Divide first: a close on the window low gives a quotient of exactly
+        // 1, so %R is exactly -100 (`-100 * x / x` is not, #509).
+        Some(-100.0 * ((hh - candle.close) / range))
     }
 
     fn reset(&mut self) {

@@ -152,10 +152,14 @@ impl Indicator for Stochastic {
             // Flat range; convention: 50 (neutral, like RSI on flat input).
             50.0
         } else {
-            100.0 * (candle.close - ll) / range
+            // Divide first: a close on the window high gives a quotient of
+            // exactly 1, so %K is exactly 100 (`100 * x / x` is not, #509).
+            100.0 * ((candle.close - ll) / range)
         };
         self.last_k = Some(k);
-        let d = self.d_sma.update(k)?;
+        // The SMA's running sum adds and subtracts, so a window of exact 100s
+        // can read a few ulp above 100; %D stays inside %K's range.
+        let d = self.d_sma.update(k)?.clamp(0.0, 100.0);
         Some(StochasticOutput { k, d })
     }
 

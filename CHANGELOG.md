@@ -25,6 +25,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The Linux CI job now regenerates the fixtures and fails when
   `testdata/golden` is stale.
 
+### Fixed
+
+- **Bounded oscillators stay inside their documented range at saturation.**
+  The class of #509 reached well beyond `Rsi`: at the edge of their range
+  fifteen indicators returned values one or a few ulp outside it, such as
+  `100.00000000000001` or `-1.0000000000000018`, so a test like `v <= 100.0`
+  or `v == 100.0` gave the wrong answer.
+  - Scaling before dividing (`100 * x / x`): `Stochastic` %K, `WilliamsR`,
+    `KasePermissionStochastic`, `ProjectionOscillator`, `RviVolatility`,
+    `Dx`, `TdPressure` and `Tsi` now divide first, so a saturated value is
+    exactly 100 (or -100). `PlusDi`, `MinusDi`, `Adx` (whose DX is `Dx`'s) and
+    `Vzo` used the same form and divide first as well.
+  - Running sums that add and subtract, values rounded on two separate paths,
+    and an EMA that does not keep a constant 100 at 100 for every period
+    (22, 30, 47, ...): `Cmo` and `IntradayMomentumIndex` divide first and hold
+    the quotient to its range; `Stochastic` %D, both `KasePermissionStochastic`
+    lines, `Smi`, `PolarizedFractalEfficiency`, `ChaikinMoneyFlow`,
+    `TwiggsMoneyFlow` and `TradeImbalance` are held to their range.
+  - A new test, `crates/wickra-core/tests/output_range.rs`, drives every
+    indicator with a fixed range into saturation from both sides over a sweep
+    of periods and checks every value; it failed on each of the fifteen.
+  - Unsaturated values of these indicators and of `Adxr`, `Inertia` and
+    `Vidya`, which build on them, move by at most a few ulp (1.7e-14
+    relative); their golden fixtures are regenerated.
+  - The ranges stated for `ChoppinessIndex`, `Inertia` and
+    `HilbertDominantCycle` were wrong, not their values: Choppiness can exceed
+    100 when the bar before the window gaps (short periods), Inertia's
+    regression endpoint overshoots RVI when it turns, and the dominant cycle's
+    smoothed output starts below its `[6, 50]` clamp, as in TA-Lib's
+    `HT_DCPERIOD`. The docs now say so.
+
 ## [2.2.1] - 2026-11-27
 
 A release of the build and release pipeline; the library code is unchanged.

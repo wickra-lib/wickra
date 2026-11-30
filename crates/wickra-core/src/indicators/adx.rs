@@ -146,12 +146,12 @@ impl Indicator for Adx {
         let plus_di = if tr_v == 0.0 {
             0.0
         } else {
-            100.0 * plus_v / tr_v
+            100.0 * (plus_v / tr_v)
         };
         let minus_di = if tr_v == 0.0 {
             0.0
         } else {
-            100.0 * minus_v / tr_v
+            100.0 * (minus_v / tr_v)
         };
         self.last_plus_di = plus_di;
         self.last_minus_di = minus_di;
@@ -160,7 +160,9 @@ impl Indicator for Adx {
         let dx = if dx_den == 0.0 {
             0.0
         } else {
-            100.0 * (plus_di - minus_di).abs() / dx_den
+            // Divide first: with one DI at zero the quotient is exactly 1 and
+            // DX exactly 100 (`100 * x / x` is not, #509).
+            100.0 * ((plus_di - minus_di).abs() / dx_den)
         };
 
         if let Some(prev_adx) = self.adx_value {

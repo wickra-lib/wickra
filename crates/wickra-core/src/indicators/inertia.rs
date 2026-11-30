@@ -19,6 +19,11 @@ use crate::traits::Indicator;
 ///
 /// Dorsey's recommended defaults are `(rvi_period = 14, linreg_period = 20)`.
 ///
+/// RVI lies in `[0, 100]`, but the regression endpoint is an extrapolation of
+/// its trend: when RVI turns sharply the endpoint overshoots the series it
+/// fits, so Inertia can leave `[0, 100]` (`104.3` after RVI jumped from a flat
+/// `50` to a sustained `100`).
+///
 /// # Example
 ///
 /// ```
