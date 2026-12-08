@@ -11,18 +11,13 @@
 
 ---
 
-> **▶ Live demo:** all 515 indicators over real Binance market data, computed live in your browser — **[live.wickra.org](https://live.wickra.org)** · zero backend, powered by `wickra-wasm`.
-
 **Streaming-first technical indicators for C#. `dotnet add package Wickra` —
 prebuilt native library, no system dependencies.**
 
-Wickra is a multi-language technical-analysis library with a Rust core and
-bindings for Python, Node.js and WASM, plus a C ABI for C, C++, C#, Go, Java, R and any
-other C-capable language. Every indicator is an incremental
-streaming state machine, so live trading bots and historical backtests share
-the exact same implementation. This package is the C# binding; it consumes the
-C ABI hub through `[LibraryImport]` P/Invoke and exposes all 515 streaming-first
-indicators as idiomatic `IDisposable` classes.
+The `Wickra` package is generated from the C ABI header (`Generated/Indicators.g.cs`,
+`Generated/NativeMethods.g.cs`): every indicator is a `sealed class` implementing
+`IDisposable` over a `[LibraryImport]` call into the Rust core, and every
+multi-output result is a `record struct`.
 
 ## Install
 
@@ -30,91 +25,83 @@ indicators as idiomatic `IDisposable` classes.
 dotnet add package Wickra
 ```
 
-The native library ships prebuilt per platform (Linux, macOS, Windows — x64 and
-arm64) under `runtimes/<rid>/native/`, selected automatically. There is nothing
-to compile. Targets .NET 8 and later.
+The package targets `net8.0` and carries the native library for `win-x64`,
+`win-arm64`, `linux-x64`, `linux-arm64`, `osx-x64` and `osx-arm64` under
+`runtimes/<rid>/native/`; .NET picks the one for the running machine.
 
 ## Quick start
+
+Trimmed from [`examples/csharp/streaming`](https://github.com/wickra-lib/wickra/tree/main/examples/csharp/streaming),
+with its synthetic-data helper replaced by one line:
 
 ```csharp
 using Wickra;
 
-// Batch: run an indicator over a whole series (NaN at warmup positions).
-var prices = Enumerable.Range(0, 1000).Select(i => 100.0 + i * 0.1).ToArray();
-using var sma = new Sma(20);
-double[] values = sma.Batch(prices);
+var prices = Enumerable.Range(0, 500)
+    .Select(i => 100.0 + i * 0.05 + Math.Sin(i * 0.07) * 8.0)
+    .ToArray();
 
-// Streaming: the same indicator, fed tick by tick.
+using var sma = new Sma(20);
 using var rsi = new Rsi(14);
-foreach (var price in liveFeed)
+using var macd = new MacdIndicator(12, 26, 9);
+
+double lastSma = 0, lastRsi = 0;
+MacdOutput? lastMacd = null;
+foreach (var price in prices)
 {
-    var value = rsi.Update(price); // NaN during warmup, no recomputation
-    if (double.IsFinite(value) && value > 70)
-    {
-        Console.WriteLine("overbought");
-    }
+    lastSma = sma.Update(price);   // double.NaN until the window is full
+    lastRsi = rsi.Update(price);
+    lastMacd = macd.Update(price); // null until MACD is ready
+}
+
+Console.WriteLine($"SMA = {lastSma:F4}  RSI = {lastRsi:F4}");
+if (lastMacd is { } m)
+{
+    Console.WriteLine($"MACD = {m.Macd:F4}  signal={m.Signal:F4}  hist={m.Histogram:F4}");
 }
 ```
 
-`Batch(prices)` and feeding the same prices through `Update()` produce identical
-values — the equivalence is enforced by the test suite. Multi-output indicators
-(MACD, Bollinger, ADX, …) return a nullable `record struct`, `null` while warming up.
-
 ### Reusing a buffer, and the opt-in fast batch
 
-Every `Batch` also has a caller-buffer overload that allocates nothing, and a
-`BatchFast` twin; for a multi-output indicator the buffer holds its records
-(`Span<MacdOutput>`, `Span<BollingerOutput>`, …):
+`Batch(ReadOnlySpan<double>)` returns a new `double[]`; the overload
+`Batch(input, Span<double> output)` writes into memory you already own and
+allocates nothing. Indicators with a SIMD kernel add `BatchFast` in both forms;
+for a multi-output indicator the span holds its records (`Span<MacdOutput>`):
 
 ```csharp
 var output = new double[prices.Length];
 using var exact = new Sma(20);
-exact.Batch(prices, output);        // the same bits as new Sma(20).Batch(prices)
+exact.Batch(prices, output);        // the values Update() would give, bit for bit
 
 using var fast = new Ema(20);
-fast.BatchFast(prices, output);     // or: double[] values = fast.BatchFast(prices);
+fast.BatchFast(prices, output);     // SIMD; equal to Batch within a few ulps
 ```
 
-An indicator keeps its state across calls, so a second batch on the same
-instance continues the series rather than restarting it.
-
-An indicator instance is not thread-safe: use it from one thread at a time, and
-do not `Dispose` it while another thread is still calling it. `Update` passes
-the native handle without reference counting (that bookkeeping cost more than
-the update itself); it still throws `ObjectDisposedException` once disposed.
-
-`BatchFast` runs a SIMD kernel where the indicator has one (moving averages,
-RSI, ATR, MACD, Bollinger, Chaikin, skewness, Pearson and more). The kernel
-reassociates the arithmetic, so each value agrees with `Batch` to within a few
-units in the last place rather than bit for bit; NaN placement and length are
-identical, and the result is the same on every platform. Where there is no
-kernel, `BatchFast` is `Batch` exactly. Use `Batch` when you need reproducible
-bits against streaming; use `BatchFast` for throughput.
+A batch continues the instance's series rather than starting a new one, and an
+instance is for one thread at a time: `Update` hands the native handle over
+without reference counting, which cost more than the update itself, and throws
+`ObjectDisposedException` once the instance is disposed.
 
 ## Benchmark
 
-`benchmarks/` reports streaming and batch updates-per-second for `SMA`, `ATR`
-and `MACD`. It measures this binding's FFI overhead, not a cross-library ratio
-(the same Rust core runs under every binding) — see the repository
-[BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md) §3.
+Two harnesses live next to the package. `benchmarks/` measures the boundary:
+on the reference machine `SMA(20)` streams 345 M updates/s from C#, batches 739
+M values/s into a new array and 3 072 M/s with `BatchFast` into a reused
+`Span<double>`. `cross-library/` runs Wickra against QuanTAlib and TA-Lib on
+QuanTAlib's own setup, after a `verify` pass that checks the libraries agree
+([BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md)).
 
 ```bash
 cargo build -p wickra-c --release
-dotnet run -c Release --project benchmarks
+dotnet run -c Release --project bindings/csharp/benchmarks
+dotnet run -c Release --project bindings/csharp/cross-library -- verify
 ```
 
 ## Documentation
 
-The full indicator catalogue, guides, quickstarts, and API reference live in
-the main repository and documentation site:
-
-- **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (C# quickstart, cookbook, TA-Lib migration): <https://docs.wickra.org/Quickstart-CSharp>
-- **Runnable examples:** [`examples/csharp/`](https://github.com/wickra-lib/wickra/tree/main/examples/csharp)
-
-Wickra ships native bindings for Python, Node.js, WASM and Rust, plus a
-C ABI hub that any C-capable language (C, C++, C#, Go, Java, R) links against —
-all exposing the same indicators from the shared, `unsafe`-forbidden Rust core.
+- **C# quickstart:** <https://docs.wickra.org/Quickstart-CSharp>
+- **Examples:** [`examples/csharp/`](https://github.com/wickra-lib/wickra/tree/main/examples/csharp) — streaming, a CSV backtest, resampling, `Parallel.For` over many assets, three strategies, the Binance fetch and live feed
+- **Repository:** <https://github.com/wickra-lib/wickra>
 
 ## Security
 

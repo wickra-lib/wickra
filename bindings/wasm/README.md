@@ -14,15 +14,13 @@
 > **▶ Live demo:** all 515 indicators over real Binance market data, computed live in your browser — **[live.wickra.org](https://live.wickra.org)** · zero backend, powered by `wickra-wasm`.
 
 **Streaming-first technical indicators in the browser. `npm install
-wickra-wasm` — pure WebAssembly, runs anywhere a modern JS engine does.**
+wickra-wasm` — pure WebAssembly, no native addon, no backend.**
 
-Wickra is a multi-language technical-analysis library with a Rust core and
-bindings for Python, Node.js and WASM, plus a C ABI for C, C++, C#, Go, Java, R and any
-other C-capable language. Every indicator is an incremental
-streaming state machine, so live trading dashboards and historical backtests
-share the exact same implementation. This package is the WASM binding
-(wasm-bindgen, built for the `web` target); it exposes all 515 streaming-first
-indicators across twenty-four families.
+`src/lib.rs` wraps the core with wasm-bindgen by hand: the classes keep the
+names the Node.js addon uses (`SMA`, `RSI`, `MACD`, `BollingerBands`, `ATR`),
+`update` returns `undefined` during warmup (wasm-bindgen's mapping of Rust's
+`None`; the Node.js addon gives `null`), and every batch reads and returns
+`Float64Array`s.
 
 ## Install
 
@@ -30,77 +28,79 @@ indicators across twenty-four families.
 npm install wickra-wasm
 ```
 
+The npm package is wasm-pack's `bundler` build: its entry module imports
+`wickra_wasm_bg.wasm` directly, so it needs a bundler that resolves `.wasm`
+imports — webpack 5 with `asyncWebAssembly`, or Vite with `vite-plugin-wasm`, as
+[wickra-playground](https://github.com/wickra-lib/wickra-playground) uses. There
+is no `init()` to call. For a page without a bundler, build the `web` target
+from this repository instead; that one exports a default `init()` you await
+once, and it is what the demos under `examples/wasm/` load:
+
+```bash
+wasm-pack build bindings/wasm --target web --release --features panic-hook
+```
+
 ## Quick start
 
-The module ships a default `init` export that loads the `.wasm` payload; await
-it once before constructing indicators.
+The indicator part of [`examples/wasm/index.html`](https://github.com/wickra-lib/wickra/blob/main/examples/wasm/index.html),
+written against the npm package:
 
 ```js
-import init, { RSI } from 'wickra-wasm';
+import { SMA, EMA, RSI, MACD, BollingerBands, ATR, version } from 'wickra-wasm';
 
-await init(); // load the WebAssembly module once
-
-// Streaming: feed prices tick by tick.
+const sma = new SMA(20);
 const rsi = new RSI(14);
-for (const price of liveFeed) {
-  const value = rsi.update(price); // null during warmup
-  if (value !== null && value > 70) {
-    console.log('overbought');
+const macd = new MACD(12, 26, 9);
+const bb = new BollingerBands(20, 2);
+const atr = new ATR(14);
+
+for (let t = 0; t < 200; t++) {
+  const price = 100 + Math.sin(t * 0.07) * 10 + Math.cos(t * 0.19) * 4;
+  sma.update(price);                          // number, or undefined during warmup
+  const r = rsi.update(price);
+  const m = macd.update(price);               // { macd, signal, histogram } or undefined
+  const b = bb.update(price);                 // { upper, middle, lower, stddev } or undefined
+  const a = atr.update(price + 0.5, price - 0.5, price);
+  if (r !== undefined && m !== undefined && b !== undefined && a !== undefined && t % 50 === 0) {
+    console.log(`wickra ${version()}  t=${t}  rsi=${r.toFixed(2)}  macd=${m.macd.toFixed(3)}`);
   }
 }
 ```
 
-Constructors mirror the other bindings (`new SMA(20)`, `new MACD(12, 26, 9)`,
-`new BollingerBands(20, 2.0)`, …); `update()` returns the latest value or
-`null` while the indicator is still warming up.
-
 ### Batch, caller buffers, and the opt-in fast batch
 
-`batch(prices)` runs a whole `Float64Array` in one call and returns a
-`Float64Array`, `NaN` during warmup — bit for bit what `update()` gives. The
-single-output indicators (and MACD, Bollinger Bands, ATR, the Chaikin
-oscillator and Pearson correlation) add three methods:
+`batch(prices)` takes and returns a `Float64Array`, `NaN` during warmup, the
+same bits `update` produces. Indicators with a SIMD kernel add `batchInto`,
+`batchFast` and `batchFastInto`; `MACD` and `BollingerBands` write flat rows of
+3 and 4 values per input, and an output buffer of the wrong length is refused
+before any input is consumed:
 
 ```js
+const prices = Float64Array.from([101.2, 101.9, 101.4 /* ... */]);
 const out = new Float64Array(prices.length);
-new SMA(20).batchInto(prices, out);              // batch() into a reused buffer
-const fast = new EMA(20).batchFast(prices);      // the opt-in fast batch
-new EMA(20).batchFastInto(prices, out);
+new SMA(20).batchInto(prices, out);
+const fast = new EMA(20).batchFast(prices);   // equal to batch() within a few ulps
 ```
-
-`batchFast` runs a kernel where the indicator has one (moving averages, RSI,
-ATR, MACD, Bollinger, Chaikin, skewness, Pearson and more). The kernel
-reassociates the arithmetic, so each value agrees with `batch` to within a few
-units in the last place rather than bit for bit; NaN placement and length are
-identical, and the result is the same on every platform. Where there is no
-kernel, `batchFast` is `batch` exactly. MACD and Bollinger Bands write flat rows
-(`n * 3` and `n * 4` values), as their `batch` does, and a buffer of the wrong
-length is refused before anything is consumed.
 
 ## Benchmark
 
-`benchmarks/throughput.mjs` reports streaming and batch updates-per-second for
-`SMA`, `ATR` and `MACD`. It measures this binding's FFI overhead, not a
-cross-library ratio (the same Rust core runs under every binding) — see the
-repository [BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md) §3.
+`benchmarks/throughput.mjs` runs the `nodejs` build under Node. On the reference
+machine `SMA(20)` streams 34.8 M updates/s across the wasm boundary and batches
+380 M values/s; `batchFast` adds little here (402 M/s), because `wickra-simd`
+has AVX2 and AVX-512 paths only for `x86_64` and `wasm32` gets the portable ones
+([BENCHMARKS.md §3](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md#3-per-binding-throughput--the-cost-of-the-boundary)).
 
 ```bash
+cd bindings/wasm
 wasm-pack build --target nodejs --out-dir pkg-node --release
 node benchmarks/throughput.mjs
 ```
 
 ## Documentation
 
-The full indicator catalogue, guides, quickstarts, and API reference live in
-the main repository and documentation site:
-
-- **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (WASM quickstart, cookbook, TA-Lib migration): <https://docs.wickra.org/Quickstart-WASM>
-- **Runnable browser examples:** [`examples/wasm/`](https://github.com/wickra-lib/wickra/tree/main/examples/wasm)
-
-Wickra ships native bindings for Python, Node.js, WASM and Rust, plus a
-C ABI hub that any C-capable language (C, C++, C#, Go, Java, R) links against —
-all exposing the same indicators from the shared, `unsafe`-forbidden Rust core.
+- **WASM quickstart:** <https://docs.wickra.org/Quickstart-WASM>
+- **Examples:** [`examples/wasm/`](https://github.com/wickra-lib/wickra/tree/main/examples/wasm) — a live canvas chart, a CSV backtest, resampling, module workers over many assets, three strategies and a Binance WebSocket feed, all as static pages
+- **Repository:** <https://github.com/wickra-lib/wickra>
 
 ## Security
 

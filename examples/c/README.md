@@ -1,9 +1,9 @@
 # Wickra — C / C++ examples
 
-The Wickra C ABI is a single shared/static library plus a generated header
-([`bindings/c/include/wickra.h`](../../bindings/c/include/wickra.h)). Any
-C-capable language links against the same artifact; these examples show the
-plain-C path.
+Programs in plain C (and one in C++) against `libwickra` and its cbindgen header
+[`bindings/c/include/wickra.h`](../../bindings/c/include/wickra.h) — the same
+library the C#, Go, Java and R bindings load, called here with no wrapper in
+between.
 
 ## Build the library
 
@@ -15,11 +15,12 @@ cargo build -p wickra-c --release
 
 This produces, in `target/release/`:
 
-| Platform | Shared library | Link target |
+| OS | Library cargo writes | What the linker gets |
 |----------|----------------|-------------|
 | Linux    | `libwickra.so`     | `-lwickra` |
 | macOS    | `libwickra.dylib`  | `-lwickra` |
-| Windows (MSVC) | `wickra.dll` | `wickra.dll.lib` (import lib) |
+| Windows, MSVC | `wickra.dll` | the import library `wickra.dll.lib` (`CMakeLists.txt` picks it) |
+| Windows, MinGW gcc | `wickra.dll` | the DLL itself |
 
 A static library (`libwickra.a` / `wickra.lib`) is emitted alongside.
 
@@ -65,16 +66,21 @@ OK: wickra C ABI smoke passed (SMA streaming + batch + reset + NULL-safety + fre
 | `fetch_btcusdt.c` | Downloads BTCUSDT klines from the Binance REST API into `examples/data/` (shells out to `curl`). |
 | `live_binance.c` | Polls the Binance REST klines endpoint via `curl` and streams closed candles through RSI(14). |
 | `smoke.cpp` | C++ RAII via `wickra::Handle` from [`wickra.hpp`](../../bindings/c/include/wickra.hpp). |
+| `archetypes.c` | One indicator of each FFI shape: scalar, multi-output, bars, profile, array input. |
+| `streaming_vs_batch_test.c` | Asserts that `_update` in a loop and `_batch` give the same values. |
+| `golden_test.c` / `.cpp`, `data_layer_test.c` / `.cpp` | Replay the fixtures in `testdata/golden/` through the indicators and the tick aggregator, compiled once as C and once as C++. |
 
-`ctest` builds and runs every example except `fetch_btcusdt` and `live_binance`,
-which reach the network and are built only — run those two by hand. The C ABI
-exposes only the indicators, not the `wickra-data` IO layer, so the examples read
-CSV ([`wickra_csv.h`](wickra_csv.h)) and resample themselves; the network ones
-shell out to the system `curl` rather than adding an HTTP/TLS dependency.
+`ctest` builds and runs all of them except `fetch_btcusdt` and `live_binance`,
+which need the network and are only built — run those two by hand. The CSV
+examples load the files under `examples/data/` through
+[`wickra_csv.h`](wickra_csv.h), a small header over the library's own
+`wickra_candle_reader_*`, and `multi_timeframe.c` rolls candles up with
+`wickra_resampler_*`. The two network examples call the system `curl` through
+`popen` for the HTTPS request instead of the library's Binance functions.
 
 ## Usage shape
 
-Every indicator follows the same five-function pattern over an opaque handle:
+The life of one handle:
 
 ```c
 #include "wickra.h"
@@ -85,6 +91,7 @@ wickra_sma_reset(sma);                     /* back to fresh state */
 wickra_sma_free(sma);                      /* exactly once per _new */
 ```
 
-There is no RAII across the C boundary: every `wickra_<ind>_new` must be paired
-with exactly one `wickra_<ind>_free`. All functions are NULL-safe (a NULL handle
-yields `NaN` / a no-op, never a crash).
+Besides these, every indicator has `_batch`, `_warmup_period`, `_is_ready` and
+`_name`, and those with a SIMD kernel `_batch_fast`; the full list is in
+[`bindings/c`](../../bindings/c). A `NULL` handle is accepted everywhere and
+answers `NaN`, `0`, `false` or nothing.

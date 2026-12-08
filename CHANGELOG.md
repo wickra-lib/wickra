@@ -24,6 +24,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of them by one to 95 ulp, and every regeneration had to undo that by hand.
   The Linux CI job now regenerates the fixtures and fails when
   `testdata/golden` is stale.
+- **The package pages link wickra.org.** The homepage field of the crates,
+  the PyPI and npm packages (`wickra-wasm` included), the NuGet package, the
+  Maven project and the R `DESCRIPTION` points at
+  [wickra.org](https://wickra.org) instead of the GitHub repository, and the
+  README that `release.yml` copies into the PyPI, npm and `wickra-wasm`
+  packages has its relative links made absolute, so they work on the registry
+  pages too.
+- **The READMEs say what this repository's code does.** The binding READMEs
+  carry an example from `examples/<language>/`, the real type and function
+  names and their own numbers from BENCHMARKS.md, and several statements were
+  wrong: `wickra-wasm` from npm is a bundler build with no `init()` to call, and
+  its `update` returns `undefined` during warmup, not `null`; the Go library
+  is staged in `bindings/go/lib/<goos>_<goarch>/`, not `bindings/go/lib/`; the R
+  package installs from r-universe and downloads the C ABI itself; the npm
+  package needs Node.js 22, not 20; the C ABI does carry the CSV reader,
+  resampler and Binance feed; and `fuzz/README.md` now lists all thirteen
+  targets.
 
 ### Fixed
 

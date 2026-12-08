@@ -11,24 +11,21 @@
 
 ---
 
-> **▶ Live demo:** all 515 indicators over real Binance market data, computed live in your browser — **[live.wickra.org](https://live.wickra.org)** · zero backend, powered by `wickra-wasm`.
-
 **Streaming-first technical indicators for the JVM, on the Java Foreign Function
 & Memory API — prebuilt native library, no JNI, no system dependencies.**
 
-Wickra is a multi-language technical-analysis library with a Rust core and
-bindings for Python, Node.js and WASM, plus a C ABI for C, C++, C#, Go, Java, R
-and any other C-capable language. Every indicator is an incremental streaming state
-machine, so live trading bots and historical backtests share the exact same
-implementation. This package is the Java binding; it consumes the C ABI hub
-through the Panama FFM API (`java.lang.foreign`) and exposes all 515
-streaming-first indicators as idiomatic `AutoCloseable` classes.
+The `org.wickra` package is generated from the C ABI header: one
+`AutoCloseable` class per indicator (`Sma`, `MacdIndicator`, …) and one
+`record` per multi-output result (`MacdOutput`, …), calling the Rust core
+through `java.lang.foreign` downcalls.
 
 ## Requirements
 
-- **Java 22 or later** (the FFM API is final since Java 22; no preview flag).
-- The FFM API is *restricted*: pass `--enable-native-access=ALL-UNNAMED` when you
-  run your application to silence the native-access warning.
+- **Java 22** or newer — the pom compiles with `maven.compiler.release` 22, the
+  first release in which `java.lang.foreign` is final.
+- Start the JVM with `--enable-native-access=ALL-UNNAMED`; native access is a
+  restricted operation, and without the flag the JVM warns on the first
+  downcall.
 
 ## Install
 
@@ -48,110 +45,94 @@ Gradle:
 implementation("org.wickra:wickra:2.2.1")
 ```
 
-The native library ships prebuilt per platform (Linux, macOS, Windows — x64 and
-arm64) inside the jar and is extracted automatically on first use. There is
-nothing to compile.
+The jar carries the release's C ABI library under `/native/<os>-<arch>/`
+(`linux`, `osx`, `win` × `x64`, `arm64`) and copies the one for the running JVM
+to a temporary file when the first class loads. Without a bundled copy, as in a
+checkout of this repository, it walks up from the working directory and from
+the jar's own location to a `target/release` or `target/debug` holding a
+`cargo build -p wickra-c` result. A library that does not export the C ABI is
+skipped, and when none is found the load throws `UnsatisfiedLinkError` listing
+what was rejected.
 
 ## Quick start
 
+From [`examples/java`](https://github.com/wickra-lib/wickra/tree/main/examples/java)
+(`Streaming.java`), with its synthetic-data helper replaced by a loop:
+
 ```java
-import org.wickra.Ema;
+import org.wickra.MacdIndicator;
+import org.wickra.MacdOutput;
 import org.wickra.Rsi;
+import org.wickra.Sma;
 
-// Batch: run an indicator over a whole series (NaN at warmup positions).
-double[] prices = new double[1000];
+double[] prices = new double[500];
 for (int i = 0; i < prices.length; i++) {
-    prices[i] = 100.0 + i * 0.1;
-}
-try (Ema ema = new Ema(20)) {
-    double[] values = ema.batch(prices);
+    prices[i] = 100.0 + i * 0.05 + Math.sin(i * 0.07) * 8.0;
 }
 
-// Streaming: the same indicator, fed tick by tick.
-try (Rsi rsi = new Rsi(14)) {
-    for (double price : liveFeed) {
-        double value = rsi.update(price); // NaN during warmup, no recomputation
-        if (Double.isFinite(value) && value > 70) {
-            System.out.println("overbought");
-        }
+try (Sma sma = new Sma(20);
+     Rsi rsi = new Rsi(14);
+     MacdIndicator macd = new MacdIndicator(12, 26, 9)) {
+    double lastSma = 0, lastRsi = 0;
+    MacdOutput lastMacd = null;
+    for (double price : prices) {
+        lastSma = sma.update(price);   // NaN until the window is full
+        lastRsi = rsi.update(price);
+        lastMacd = macd.update(price); // null until MACD is ready
+    }
+    System.out.printf("SMA = %.4f  RSI = %.4f%n", lastSma, lastRsi);
+    if (lastMacd != null) {
+        System.out.printf("MACD = %.4f  signal=%.4f  hist=%.4f%n",
+                lastMacd.macd(), lastMacd.signal(), lastMacd.histogram());
     }
 }
 ```
 
-`batch(prices)` and feeding the same prices through `update()` produce identical
-values — the equivalence is enforced by the test suite. Multi-output indicators
-(MACD, Bollinger, ADX, …) return a `record`, `null` while warming up. Each
-indicator owns a native handle freed by a `Cleaner`; `close()` releases it
-eagerly (use try-with-resources).
+`close()` frees the native handle at once; a `Cleaner` frees it after garbage
+collection if you never call it.
 
 ### Caller buffers, zero-copy segments, and the opt-in fast batch
 
-Every single-output `batch` has a `batchInto` form that writes into a caller
-array, and one over caller-owned native memory: the `MemorySegment`s go straight
-to the C ABI. Neither copies: the array forms hand their arrays to the C ABI in
-place too, through a downcall linked critical with heap access, so the garbage
-collector waits for the call. Each also has a `batchFast` twin:
+`batch(double[])` returns a new array. `batchInto(double[], double[])` fills
+one you pass: both arrays go to the C ABI in place through a critical downcall
+that may touch the heap, so nothing is copied, and the garbage collector waits
+until the call returns. `batchInto(MemorySegment, MemorySegment)` does the same
+over native memory you allocated in an `Arena`; the segments must be off-heap,
+aligned for `double` and hold the same number of elements, or the call throws
+`IllegalArgumentException`. Indicators with a SIMD kernel add `batchFast` and
+`batchFastInto` in all three forms.
 
 ```java
-double[] out = new double[prices.length];
-try (Sma exact = new Sma(20)) {
-    exact.batchInto(prices, out);      // the same bits as new Sma(20).batch(prices)
-}
-
 try (Ema fast = new Ema(20); Arena arena = Arena.ofConfined()) {
     MemorySegment in = arena.allocateFrom(ValueLayout.JAVA_DOUBLE, prices);
-    MemorySegment values = arena.allocate(ValueLayout.JAVA_DOUBLE, prices.length);
-    fast.batchFastInto(in, values);    // zero-copy; or: double[] v = fast.batchFast(prices);
+    MemorySegment out = arena.allocate(ValueLayout.JAVA_DOUBLE, prices.length);
+    fast.batchFastInto(in, out);
 }
 ```
 
-Segments must be off-heap, aligned for their element type and all hold the same
-number of elements; anything else throws `IllegalArgumentException`.
-
-A multi-output indicator's `batchInto` writes its rows flat, one row of the
-record's components per input — `MacdIndicator` three doubles (`macd`, `signal`,
-`histogram`), so the buffer holds `3 * n` — without allocating the records:
-
-```java
-double[] rows = new double[prices.length * 3];
-try (MacdIndicator macd = new MacdIndicator(12, 26, 9)) {
-    macd.batchInto(prices, rows);      // rows[3 * i + 1] is the signal line at i
-}
-```
-
-`batchFast` runs a SIMD kernel where the indicator has one (moving averages,
-RSI, ATR, MACD, Bollinger, Chaikin, skewness, Pearson and more). The kernel
-reassociates the arithmetic, so each value agrees with `batch` to within a few
-units in the last place rather than bit for bit; NaN placement and length are
-identical, and the result is the same on every platform. Where there is no
-kernel, `batchFast` is `batch` exactly. An indicator keeps its state across
-calls, so a second batch on the same instance continues the series.
+For a multi-output indicator `batchInto` writes each record's components as one
+flat row: `MacdIndicator` needs `3 * n` doubles, with the signal line of input
+`i` at `rows[3 * i + 1]`.
 
 ## Benchmark
 
-`benchmarks/` reports streaming and batch updates-per-second for `SMA`, `ATR`
-and `MACD`. It measures this binding's FFI overhead, not a cross-library ratio
-(the same Rust core runs under every binding) — see the repository
-[BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md) §3.
+`benchmarks/` (class `org.wickra.benchmarks.Throughput`) measures the FFM
+boundary. On the reference machine `SMA(20)` streams 255 M updates/s, a `batch`
+into a new array runs at 950 M values/s, and `batchFastInto` over a native
+`MemorySegment` at 2 778 M/s
+([BENCHMARKS.md §3](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md#3-per-binding-throughput--the-cost-of-the-boundary)).
 
 ```bash
 cargo build -p wickra-c --release
-mvn -q install -DskipTests
-mvn -q -f benchmarks exec:exec -Dexec.mainClass=org.wickra.benchmarks.Throughput
+mvn -q -f bindings/java install -DskipTests
+mvn -q -f bindings/java/benchmarks compile exec:exec -Dexec.mainClass=org.wickra.benchmarks.Throughput
 ```
 
 ## Documentation
 
-The full indicator catalogue, guides, quickstarts, and API reference live in
-the main repository and documentation site:
-
-- **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (Java quickstart, cookbook, TA-Lib migration): <https://docs.wickra.org/Quickstart-Java>
-- **Runnable examples:** [`examples/java/`](https://github.com/wickra-lib/wickra/tree/main/examples/java)
-
-Wickra ships native bindings for Python, Node.js, WASM and Rust, plus a
-C ABI hub that any C-capable language (C, C++, C#, Go, Java, R) links against —
-all exposing the same indicators from the shared, `unsafe`-forbidden Rust core.
+- **Java quickstart:** <https://docs.wickra.org/Quickstart-Java>
+- **Examples:** [`examples/java/`](https://github.com/wickra-lib/wickra/tree/main/examples/java) — streaming, a CSV backtest, resampling, parallel streams over many assets, three strategies, the Binance fetch and live feed
+- **Repository:** <https://github.com/wickra-lib/wickra>
 
 ## Security
 

@@ -11,17 +11,12 @@
 
 ---
 
-> **▶ Live demo:** all 515 indicators over real Binance market data, computed live in your browser — **[live.wickra.org](https://live.wickra.org)** · zero backend, powered by `wickra-wasm`.
-
 **Streaming-first technical indicators for Node.js. `npm install wickra` —
 prebuilt native binary, no system dependencies.**
 
-Wickra is a multi-language technical-analysis library with a Rust core and
-bindings for Python, Node.js and WASM, plus a C ABI for C, C++, C#, Go, Java, R and any
-other C-capable language. Every indicator is an incremental
-streaming state machine, so live trading bots and historical backtests share
-the exact same implementation. This package is the Node.js binding (napi-rs);
-it exposes all 515 streaming-first indicators across twenty-four families.
+A napi-rs addon written by hand in `src/lib.rs`: classes named the way traders
+write them (`SMA`, `RSI`, `MACD`, `BollingerBands`), `update` returning `null`
+during warmup, and TypeScript types in `index.d.ts`.
 
 ## Install
 
@@ -29,84 +24,85 @@ it exposes all 515 streaming-first indicators across twenty-four families.
 npm install wickra
 ```
 
-The native addon ships as a prebuilt binary per platform (Linux, macOS,
-Windows — x64 and arm64), selected automatically through optional
-dependencies. There is nothing to compile.
+The addon itself comes in one of six optional packages —
+`wickra-linux-x64-gnu`, `wickra-linux-arm64-gnu`, `wickra-darwin-x64`,
+`wickra-darwin-arm64`, `wickra-win32-x64-msvc`, `wickra-win32-arm64-msvc` — and
+npm installs only the one for your machine. Node 22 or newer.
+
+From a checkout of this repository:
+
+```bash
+cd bindings/node
+npm install
+npm run build   # napi build --platform --release, then prunes type-only exports
+npm test        # node --test
+```
+
+`napi build` regenerates `index.js` and `index.d.ts`; both are committed.
 
 ## Quick start
+
+Trimmed from [`examples/node/streaming.js`](https://github.com/wickra-lib/wickra/blob/main/examples/node/streaming.js):
 
 ```js
 const wickra = require('wickra');
 
-// Batch: run an indicator over a whole array.
-const prices = Array.from({ length: 1000 }, (_, i) => 100 + i * 0.1);
-const values = new wickra.RSI(14).batch(prices); // NaN during warmup
-
-// Streaming: the same indicator, fed tick by tick.
 const rsi = new wickra.RSI(14);
-for (const price of liveFeed) {
-  const value = rsi.update(price); // no recomputation over history
-  if (value !== null && value > 70) {
-    console.log('overbought');
+const macd = new wickra.MACD(12, 26, 9);
+
+for (let t = 0; t < 120; t++) {
+  const price = 100 + t * 0.05 + Math.sin(t * 0.07) * 8;
+  const rsiV = rsi.update(price);   // null until warmed up
+  const macdV = macd.update(price); // { macd, signal, histogram } or null
+  if (rsiV == null || macdV == null) continue;
+
+  if (rsiV > 70 && macdV.histogram < 0) {
+    console.log(`t=${t}  rsi=${rsiV.toFixed(2)}  SELL?`);
   }
 }
 ```
 
-`batch(prices)` and feeding the same prices through `update()` produce
-identical values — the equivalence is enforced by the test suite.
-
 ### Typed arrays, caller buffers, and the opt-in fast batch
 
-Every batch accepts a `Float64Array` as well as a plain array; a `Float64Array`
-is read in place, without a copy. `batch` keeps returning a plain `Array`. For
-throughput, the single-output indicators (and MACD, Bollinger Bands, ATR, the
-Chaikin oscillator and Pearson correlation) add three methods:
+`batch` takes a plain array or a `Float64Array` and returns a plain `Array`,
+`NaN` at the warmup positions; a `Float64Array` input is read in place. Boxing
+every element into a JS `Array` is what makes `batch` slow from Node, so the
+indicators with a SIMD kernel add three methods that stay in typed arrays:
 
 ```js
+const prices = [101.2, 101.9, 101.4 /* ... */];
 const input = Float64Array.from(prices);
 const out = new Float64Array(input.length);
 
-new wickra.SMA(20).batchInto(input, out);           // the same bits as batch(), no allocation
-const fast = new wickra.EMA(20).batchFast(input);   // a new Float64Array
-new wickra.EMA(20).batchFastInto(input, out);       // fast, into the caller's buffer
+new wickra.SMA(20).batchInto(input, out);          // the values update() gives, bit for bit
+const fast = new wickra.EMA(20).batchFast(input);  // new Float64Array, SIMD, within a few ulps
+new wickra.EMA(20).batchFastInto(input, out);
 ```
 
-`batchFast` runs a SIMD kernel where the indicator has one (moving averages,
-RSI, ATR, MACD, Bollinger, Chaikin, skewness, Pearson and more). The kernel
-reassociates the arithmetic, so each value agrees with `batch` to within a few
-units in the last place rather than bit for bit; NaN placement and length are
-identical, and the result is the same on every platform. Where there is no
-kernel, `batchFast` is `batch` exactly. MACD and Bollinger Bands write flat rows
-(`n * 3` and `n * 4` values), as their `batch` does.
-
-The output of `batchInto` / `batchFastInto` must be exactly as long as the
-result, must not share memory with an input, and must not be backed by a
-`SharedArrayBuffer`; anything else throws before a value is written.
+`MACD` and `BollingerBands` write flat rows, 3 and 4 values per input. The
+output must have exactly the result's length, must not overlap an input and
+must not live in a `SharedArrayBuffer`; otherwise the call throws before it
+writes anything.
 
 ## Benchmark
 
-`benchmarks/throughput.js` reports streaming and batch updates-per-second for
-`SMA`, `ATR` and `MACD`. It measures this binding's FFI overhead, not a
-cross-library ratio (the same Rust core runs under every binding) — see the
-repository [BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md) §3.
+`benchmarks/throughput.js` (`npm run bench`) measures the napi boundary. On the
+reference machine `SMA(20)` streams 5.4 M updates/s from Node and `batch` into
+a JS `Array` manages 11 M values/s, while `batchFastInto` a reused
+`Float64Array` reaches 3 160 M/s — for anything over a few thousand values, use
+the typed-array forms
+([BENCHMARKS.md §3](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md#3-per-binding-throughput--the-cost-of-the-boundary)).
 
 ```bash
 npm run build
-node benchmarks/throughput.js
+npm run bench
 ```
 
 ## Documentation
 
-The full indicator catalogue, guides, quickstarts, and API reference live in
-the main repository and documentation site:
-
-- **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (Node.js quickstart, cookbook, TA-Lib migration): <https://docs.wickra.org/Quickstart-Node>
-- **Runnable examples:** [`examples/node/`](https://github.com/wickra-lib/wickra/tree/main/examples/node)
-
-Wickra ships native bindings for Python, Node.js, WASM and Rust, plus a
-C ABI hub that any C-capable language (C, C++, C#, Go, Java, R) links against —
-all exposing the same indicators from the shared, `unsafe`-forbidden Rust core.
+- **Node.js quickstart:** <https://docs.wickra.org/Quickstart-Node>
+- **Examples:** [`examples/node/`](https://github.com/wickra-lib/wickra/tree/main/examples/node) — streaming, a CSV backtest, resampling, worker threads over many assets, three strategies, the Binance fetch and live feed
+- **Repository:** <https://github.com/wickra-lib/wickra>
 
 ## Security
 
