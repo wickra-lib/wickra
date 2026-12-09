@@ -70,11 +70,16 @@ int main(void) {
 Every indicator is an opaque handle and a set of `wickra_<name>_*` functions:
 `_new` (returns `NULL` when the core rejects the parameters), `_update`,
 `_batch` (the caller owns `out`, one slot per input), `_warmup_period`,
-`_is_ready`, `_name` (a static string, never freed), `_reset` and `_free`;
-indicators with a SIMD kernel add `_batch_fast`. A single-output `_update`
+`_is_ready`, `_name` (a static string, never freed), `_reset` and `_free`.
+Single-value indicators fed one series, plus ATR, MACD, Bollinger Bands, the
+Chaikin oscillator and Pearson correlation, also have `_batch_fast`. It runs a
+SIMD kernel for those that have one (the moving averages, RSI, ATR, MACD,
+Bollinger Bands, …) and writes the same values as `_batch` for the rest. A single-output `_update`
 returns a `double`, `NaN` during warmup; a multi-output one fills a
 `Wickra<Name>Output` struct and returns `bool`. The alt-chart bar builders have
-no `_warmup_period` / `_is_ready`. Each `_new` needs exactly one `_free`, and
+no `_warmup_period` / `_is_ready`: their `_update` writes the bars one candle
+completed into a caller buffer and returns how many, and `_drain` hands out
+those that did not fit. Each `_new` needs exactly one `_free`, and
 every function takes a `NULL` handle without crashing: `NaN`, `0`, `false` or
 nothing.
 

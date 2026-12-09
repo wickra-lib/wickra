@@ -45,7 +45,7 @@ R CMD INSTALL bindings/r
 ## Quick start
 
 From [`examples/r/streaming.R`](https://github.com/wickra-lib/wickra/blob/main/examples/r/streaming.R),
-with its synthetic-data helper replaced by one line:
+the helper that builds its synthetic prices folded into one line:
 
 ```r
 library(wickra)

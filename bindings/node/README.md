@@ -66,8 +66,12 @@ for (let t = 0; t < 120; t++) {
 
 `batch` takes a plain array or a `Float64Array` and returns a plain `Array`,
 `NaN` at the warmup positions; a `Float64Array` input is read in place. Boxing
-every element into a JS `Array` is what makes `batch` slow from Node, so the
-indicators with a SIMD kernel add three methods that stay in typed arrays:
+every element into a JS `Array` is what makes `batch` slow from Node, so
+`batchInto`, `batchFast` and `batchFastInto` keep everything in typed arrays.
+The addon defines them on the single-input, single-value classes and on `ATR`,
+`MACD`, `BollingerBands`, `ChaikinOscillator` and `PearsonCorrelation`; the two
+fast ones use a SIMD kernel when the indicator has one and fall back to the
+exact batch when it has not:
 
 ```js
 const prices = [101.2, 101.9, 101.4 /* ... */];

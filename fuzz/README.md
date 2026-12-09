@@ -13,8 +13,8 @@ rustup toolchain install nightly-2026-07-01
 ```
 
 That date is pinned in `ci.yml` on purpose: a rolling `nightly` hit a codegen
-ICE that had nothing to do with this code, so the pin moves only by hand, and
-the sibling repositories move theirs on the same day.
+ICE that had nothing to do with this code, so the pin moves only by hand. The
+other 23 Rust repositories of the family pin the same date.
 
 ## Targets
 

@@ -65,8 +65,11 @@ if (lastMacd is { } m)
 
 `Batch(ReadOnlySpan<double>)` returns a new `double[]`; the overload
 `Batch(input, Span<double> output)` writes into memory you already own and
-allocates nothing. Indicators with a SIMD kernel add `BatchFast` in both forms;
-for a multi-output indicator the span holds its records (`Span<MacdOutput>`):
+allocates nothing. `BatchFast`, in both forms, sits on the classes whose C ABI
+has a fast batch: those turning one series into one value per bar, and `Atr`,
+`MacdIndicator`, `BollingerBands`, `ChaikinOscillator` and `PearsonCorrelation`.
+Without a SIMD kernel behind it, it returns exactly what `Batch` does. For a
+multi-output indicator the span holds its records (`Span<MacdOutput>`):
 
 ```csharp
 var output = new double[prices.Length];
@@ -87,8 +90,10 @@ without reference counting, which cost more than the update itself, and throws
 Two harnesses live next to the package. `benchmarks/` measures the boundary:
 on the reference machine `SMA(20)` streams 345 M updates/s from C#, batches 739
 M values/s into a new array and 3 072 M/s with `BatchFast` into a reused
-`Span<double>`. `cross-library/` runs Wickra against QuanTAlib and TA-Lib on
-QuanTAlib's own setup, after a `verify` pass that checks the libraries agree
+`Span<double>`. `cross-library/` runs Wickra against QuanTAlib, TA-Lib
+(TALib.NETCore), Skender.Stock.Indicators and OoplesFinance on QuanTAlib's own
+setup; its `verify` mode first checks Wickra against TA-Lib and against naive
+two-pass references and exits non-zero when they disagree
 ([BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md)).
 
 ```bash

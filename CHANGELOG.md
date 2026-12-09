@@ -39,8 +39,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is staged in `bindings/go/lib/<goos>_<goarch>/`, not `bindings/go/lib/`; the R
   package installs from r-universe and downloads the C ABI itself; the npm
   package needs Node.js 22, not 20; the C ABI does carry the CSV reader,
-  resampler and Binance feed; and `fuzz/README.md` now lists all thirteen
-  targets.
+  resampler and Binance feed; the Python, Node.js and WASM wrappers are written
+  by hand, not regenerated from the core; and `fuzz/README.md` now lists all
+  thirteen targets.
+- **Dependency updates from Dependabot (#522-#526).** `napi` 3.16.3,
+  `napi-derive` 3.7.2 and `napi-build` 2.7.0 (#523) and `@napi-rs/cli` 3.11.1
+  (#522) for the Node.js binding, `Microsoft.NET.Test.Sdk` 18.12.0 for the C#
+  tests (#525), `exec-maven-plugin` 3.7.0 for the Java benchmarks and examples
+  (#524), and in the workflows (#526) CodSpeed v5.8.0, cargo-deny-action
+  v2.1.3, create-github-app-token v3.4.0, setup-dotnet v6.1.0, setup-go v7.1.0,
+  setup-java v6.3.0, CodeQL v4.39.4, osv-scanner v2.7.1, Scorecard v2.6.0,
+  action-gh-release v3.0.4, install-action v2.90.8 and zizmor-action v0.9.2.
+
+### Security
+
+- **`Cargo.lock` takes `serde_json` 1.0.157 and `pin-project-lite` 0.2.19.**
+  `cargo deny check` failed on `serde_json` 1.0.154 (RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650, RUSTSEC-2026-0659) and on the yanked `pin-project-lite`
+  0.2.17. The lock file is what CI and the release builds compile; the
+  published crates leave the choice to the depending project, as before.
 
 ### Fixed
 

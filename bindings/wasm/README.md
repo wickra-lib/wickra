@@ -70,8 +70,11 @@ for (let t = 0; t < 200; t++) {
 ### Batch, caller buffers, and the opt-in fast batch
 
 `batch(prices)` takes and returns a `Float64Array`, `NaN` during warmup, the
-same bits `update` produces. Indicators with a SIMD kernel add `batchInto`,
-`batchFast` and `batchFastInto`; `MACD` and `BollingerBands` write flat rows of
+same bits `update` produces. The wrapper's scalar classes, and `ATR`, `MACD`,
+`BollingerBands`, `ChaikinOscillator` and `PearsonCorrelation`, also offer
+`batchInto`, `batchFast` and `batchFastInto`; for an indicator with no SIMD
+kernel the fast pair hands back plain `batch` values. `MACD` and
+`BollingerBands` write flat rows of
 3 and 4 values per input, and an output buffer of the wrong length is refused
 before any input is consumed:
 

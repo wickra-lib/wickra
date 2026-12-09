@@ -75,9 +75,11 @@ rows = ta.MACD(12, 26, 9).batch(prices) # Matrix, shape (1000, 3)
 
 ### The opt-in fast batch
 
-Indicators with a SIMD kernel — the moving averages, RSI, ATR, MACD, Bollinger
-Bands, the Chaikin oscillator, Pearson correlation and others — add
-`batch_fast`, which takes the same inputs and returns the same type:
+`batch_fast` takes the same inputs as `batch` and returns the same type. You
+find it on every indicator with one float in and one float out, and on `ATR`,
+`MACD`, `BollingerBands`, `ChaikinOscillator` and `PearsonCorrelation`. A SIMD
+kernel stands behind it for the moving averages, RSI, ATR, MACD, Bollinger
+Bands and a few others; on the remaining ones it returns `batch`'s result:
 
 ```python
 values = ta.EMA(20).batch_fast(prices)

@@ -92,9 +92,12 @@ only when the garbage collector gets round to it.
 ### Reusing a buffer, and the opt-in fast batch
 
 `Batch(input)` returns a new slice. `BatchInto(dst, input)` writes into one you
-pass, destination first as with `copy`, and allocates nothing. Indicators with a
-SIMD kernel add `BatchFast` and `BatchFastInto`, whose values match `Batch`
-within a few units in the last place:
+pass, destination first as with `copy`, and allocates nothing. `BatchFast` and
+`BatchFastInto` are generated wherever the header declares `_batch_fast`: each
+scalar-in, scalar-out type plus `Atr`, `MacdIndicator`, `BollingerBands`,
+`ChaikinOscillator` and `PearsonCorrelation`. Behind a SIMD kernel their values
+match `Batch` within a few units in the last place; without one they are
+`Batch`'s, bit for bit:
 
 ```go
 prices := []float64{101.2, 101.9, 101.4 /* ... */}

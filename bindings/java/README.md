@@ -99,8 +99,10 @@ that may touch the heap, so nothing is copied, and the garbage collector waits
 until the call returns. `batchInto(MemorySegment, MemorySegment)` does the same
 over native memory you allocated in an `Arena`; the segments must be off-heap,
 aligned for `double` and hold the same number of elements, or the call throws
-`IllegalArgumentException`. Indicators with a SIMD kernel add `batchFast` and
-`batchFastInto` in all three forms.
+`IllegalArgumentException`. `batchFast` and `batchFastInto`, in all three forms,
+exist on each class that reads one double and yields one, and on `Atr`,
+`MacdIndicator`, `BollingerBands`, `ChaikinOscillator` and `PearsonCorrelation`;
+a class with no SIMD kernel answers them with its exact `batch` result.
 
 ```java
 try (Ema fast = new Ema(20); Arena arena = Arena.ofConfined()) {

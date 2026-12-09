@@ -250,9 +250,10 @@ construct it in signed mode (`Doji::new().signed()`, `Doji(signed=True)`,
 
 Adding a new indicator means implementing one trait in Rust. The C ABI, and the
 C#, Go, Java and R bindings generated from its header, regenerate from the core;
-the Python, Node.js and WASM wrappers are written by hand, and
-`scripts/check_binding_surface.py` fails CI when one of them lacks a method the
-header has.
+the Python, Node.js and WASM wrappers are written by hand. CI fails when one of
+them lacks a method the header has: `scripts/check_binding_surface.py` reads the
+Python and Node.js surfaces from the repository, and
+`bindings/wasm/tests/completeness.test.js` checks the built WASM module.
 
 ## Languages
 

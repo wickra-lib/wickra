@@ -92,6 +92,7 @@ wickra_sma_free(sma);                      /* exactly once per _new */
 ```
 
 Besides these, every indicator has `_batch`, `_warmup_period`, `_is_ready` and
-`_name`, and those with a SIMD kernel `_batch_fast`; the full list is in
+`_name`; `_batch_fast` comes with the one-input, one-value indicators and with
+ATR, MACD, Bollinger Bands, Chaikin and Pearson. The full list is in
 [`bindings/c`](../../bindings/c). A `NULL` handle is accepted everywhere and
 answers `NaN`, `0`, `false` or nothing.
