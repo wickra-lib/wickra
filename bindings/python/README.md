@@ -11,17 +11,14 @@
 
 ---
 
-> **▶ Live demo:** all 515 indicators over real Binance market data, computed live in your browser — **[live.wickra.org](https://live.wickra.org)** · zero backend, powered by `wickra-wasm`.
-
 **Streaming-first technical indicators for Python. `pip install wickra` — zero
 third-party dependencies (not even NumPy), no system dependencies, no C build tooling.**
 
-Wickra is a multi-language technical-analysis library with a Rust core and
-bindings for Python, Node.js and WASM, plus a C ABI for C, C++, C#, Go, Java, R and any
-other C-capable language. Every indicator is an incremental
-streaming state machine, so live trading bots and historical backtests share
-the exact same implementation. This package is the Python binding (PyO3); it
-exposes all 515 streaming-first indicators across twenty-four families.
+A PyO3 extension module, `wickra._wickra`, re-exported as `wickra` with type
+stubs (`__init__.pyi`). Classes are named as traders write them (`ta.RSI`,
+`ta.MACD`, `ta.BollingerBands`), `update` returns `None` during warmup, and
+`batch` returns an `array.array('d')`, or a `Matrix` for a multi-output
+indicator.
 
 ## Install
 
@@ -29,83 +26,90 @@ exposes all 515 streaming-first indicators across twenty-four families.
 pip install wickra
 ```
 
-Pre-built wheels ship for Linux, macOS, and Windows — there is nothing to
-compile and no C library to track down. `pip install wickra` pulls **zero**
-third-party packages; NumPy is an optional extra (`pip install wickra[numpy]`)
-for zero-copy interop. A contiguous `float64` NumPy array or `array.array('d')`
-of 8,192 values or more is read in place, without a copy, and from Python 3.11
-a batch writes its result straight into the `array.array('d')` it returns.
+PyPI carries one `abi3` wheel per platform that runs on every CPython from 3.9:
+manylinux and musllinux for x86_64 and aarch64, macOS x86_64 and arm64, Windows
+x64 and arm64. `dependencies` in `pyproject.toml` is empty; `pip install
+wickra[numpy]` adds NumPy for those who want `np.asarray(values)`, which wraps a
+result without copying it. Inputs may be a list, an `array.array('d')` or a
+NumPy array; a contiguous `float64` buffer of 8 192 values or more is read in
+place, and from Python 3.11 `batch` writes straight into the array it returns.
+
+From a checkout of this repository (with Rust and `maturin` installed):
+
+```bash
+cd bindings/python
+maturin develop --release
+pytest
+```
 
 ## Quick start
 
+Trimmed from [`examples/python/streaming.py`](https://github.com/wickra-lib/wickra/blob/main/examples/python/streaming.py):
+
 ```python
-import wickra as ta                     # zero third-party deps — not even NumPy
+import math
 
-# Batch: classic TA-Lib-style usage over a whole series.
-prices = [100.0 + i * 0.1 for i in range(1000)]   # list, array.array or NumPy all work
-rsi = ta.RSI(14)
-values = rsi.batch(prices)              # array.array('d'), NaN during warmup
-                                        # np.asarray(values) wraps it zero-copy if you use NumPy
+import wickra as ta
 
-# Streaming: the same indicator, fed tick by tick.
 rsi = ta.RSI(14)
-for price in live_feed:
-    value = rsi.update(price)           # no recomputation over history
-    if value is not None and value > 70:
-        print("overbought")
+macd = ta.MACD(12, 26, 9)
+
+for t in range(120):
+    price = 100.0 + t * 0.05 + math.sin(t * 0.07) * 8.0
+    rsi_v = rsi.update(price)     # None until warmed up
+    macd_v = macd.update(price)   # (macd, signal, histogram) or None
+    if rsi_v is None or macd_v is None:
+        continue
+    _line, _signal, histogram = macd_v
+    if rsi_v > 70 and histogram < 0:
+        print(f"t={t:>3}  rsi={rsi_v:7.2f}  SELL?")
 ```
 
-`batch(prices)` and feeding the same prices through `update()` produce
-identical values — the equivalence is enforced by the test suite.
+The whole series at once:
+
+```python
+prices = [100.0 + i * 0.1 for i in range(1000)]
+values = ta.RSI(14).batch(prices)       # array.array('d'), NaN during warmup
+rows = ta.MACD(12, 26, 9).batch(prices) # Matrix, shape (1000, 3)
+```
 
 ### The opt-in fast batch
 
-Every single-output indicator (and MACD, Bollinger Bands, ATR, the Chaikin
-oscillator and Pearson correlation) also has `batch_fast`, with the same
-arguments and the same return shape:
+`batch_fast` takes the same inputs as `batch` and returns the same type. You
+find it on every indicator with one float in and one float out, and on `ATR`,
+`MACD`, `BollingerBands`, `ChaikinOscillator` and `PearsonCorrelation`. A SIMD
+kernel stands behind it for the moving averages, RSI, ATR, MACD, Bollinger
+Bands and a few others; on the remaining ones it returns `batch`'s result:
 
 ```python
 values = ta.EMA(20).batch_fast(prices)
 ```
 
-It runs a SIMD kernel where the indicator has one (moving averages, RSI, ATR,
-MACD, Bollinger, Chaikin, skewness, Pearson and more). The kernel reassociates
-the arithmetic, so each value agrees with `batch` to within a few units in the
-last place rather than bit for bit; NaN placement and length are identical, and
-the result is the same on every platform. Where there is no kernel,
-`batch_fast` is `batch` exactly. Use `batch` when you need reproducible bits
-against streaming; use `batch_fast` for throughput.
+Its values may differ from `batch` in the last few bits, because the kernel adds
+in a different order; `batch` is the one that matches `update` bit for bit.
 
 ## Benchmark
 
-Two benchmarks ship with the binding:
-
-- `benchmarks/throughput.py` — streaming and batch updates-per-second for `SMA`,
-  `ATR` and `MACD`. This is per-binding FFI overhead (the same Rust core runs
-  under every binding), not a cross-library ratio.
-- `benchmarks/compare_libraries.py` — the cross-library comparison against
-  TA-Lib, pandas-ta, tulipy and finta that backs the headline speedups.
+`benchmarks/compare_libraries.py` races Wickra against whichever of TA-Lib,
+pandas-ta, talipp, finta and tulipy are installed (`pip install -e
+bindings/python[bench]`), batch and streaming. Over 20 000 bars `batch_fast`
+computes `SMA(20)` in 9.0 µs against TA-Lib's 15.5 µs. `benchmarks/throughput.py`
+measures the PyO3 boundary instead: `SMA(20)` streams 27.5 M updates/s and
+batches 530 M values/s (752 M with `batch_fast`)
+([BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md)).
 
 ```bash
+cd bindings/python
 maturin develop --release
+python -m benchmarks.compare_libraries
 python -m benchmarks.throughput
-python -m benchmarks.compare_libraries   # cross-library; auto-detects installed peers
 ```
-
-See the repository [BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md).
 
 ## Documentation
 
-The full indicator catalogue, guides, quickstarts, and API reference live in
-the main repository and documentation site:
-
-- **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (quickstarts, cookbook, TA-Lib migration): <https://docs.wickra.org>
-- **Runnable examples:** [`examples/python/`](https://github.com/wickra-lib/wickra/tree/main/examples/python)
-
-Wickra ships native bindings for Python, Node.js, WASM and Rust, plus a
-C ABI hub that any C-capable language (C, C++, C#, Go, Java, R) links against —
-all exposing the same indicators from the shared, `unsafe`-forbidden Rust core.
+- **Python quickstart:** <https://docs.wickra.org/Quickstart-Python>
+- **Examples:** [`examples/python/`](https://github.com/wickra-lib/wickra/tree/main/examples/python) — streaming, a CSV backtest, resampling, many assets in parallel, three strategies, the Binance fetch and live feed
+- **Repository:** <https://github.com/wickra-lib/wickra>
 
 ## Security
 

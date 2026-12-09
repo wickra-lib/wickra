@@ -110,7 +110,9 @@ impl RviVolatility {
             // No volatility on either side. Match RSI's undefined-RS convention.
             50.0
         } else {
-            100.0 * avg_up / denom
+            // Divide first, as `Rsi` does: with `avg_down == 0` the quotient
+            // is exactly 1 and the value exactly 100 (`100 * x / x` is not).
+            100.0 * (avg_up / denom)
         }
     }
 }

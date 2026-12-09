@@ -24,6 +24,9 @@ dotnet run --project examples/csharp/streaming
 | `fetch_btcusdt` | Download real BTCUSDT klines from the Binance REST API into a CSV. | `dotnet run --project examples/csharp/fetch_btcusdt` |
 | `live_binance` | Stream live Binance klines through EMA(20) over a WebSocket. | `dotnet run --project examples/csharp/live_binance` |
 
-`fetch_btcusdt` and `live_binance` require network access; the rest run offline
-on deterministic synthetic data. Shared helpers (synthetic data, CSV loader,
-equity summary) live in [`_common/`](_common).
+The C# job builds all nine projects in Release on Linux, macOS and Windows and
+runs the seven that stay offline. `fetch_btcusdt` (`BinanceFeed.FetchKlines`)
+and `live_binance` (a `BinanceFeed` WebSocket) go through the library's own
+Binance code, so they need the network and no NuGet package beyond `Wickra`.
+Shared helpers (synthetic data, CSV loader, equity summary) live in
+[`_common/`](_common).

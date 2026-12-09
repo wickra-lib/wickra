@@ -53,7 +53,7 @@ bench = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/wickra-lib/wickra"
+Homepage = "https://wickra.org"
 Documentation = "https://docs.wickra.org"
 Repository = "https://github.com/wickra-lib/wickra"
 Issues = "https://github.com/wickra-lib/wickra/issues"

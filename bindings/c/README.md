@@ -11,30 +11,27 @@
 
 ---
 
-> **▶ Live demo:** all 515 indicators over real Binance market data, computed live in your browser — **[live.wickra.org](https://live.wickra.org)** · zero backend, powered by `wickra-wasm`.
-
 **Streaming-first technical indicators for C and C++. A prebuilt shared/static
 library plus a generated `wickra.h` — no system dependencies.**
 
-Wickra is a multi-language technical-analysis library with a Rust core and
-bindings for Python, Node.js and WASM, plus a C ABI for C, C++, C#, Go, Java, R and any
-other C-capable language. Every indicator is an incremental
-streaming state machine, so live trading bots and historical backtests share
-the exact same implementation. This package is the **C ABI hub**: it compiles the
-core to a C-compatible shared/static library plus a generated header, so any
-C-capable language (C, C++, C#, Go, Java, R) links against one artifact instead
-of re-wrapping every indicator natively.
+`wickra-c` is the crate every C-ABI binding of this repository is generated
+from: it compiles `wickra-core` and `wickra-data` into one library (`libwickra`,
+`wickra.dll`) and cbindgen writes its header. The C#, Go, Java and R packages
+are generated from that header and load this library; from C and C++ you call
+it directly.
 
 ## Install
 
-Grab the prebuilt header + library for your platform from the
-[GitHub releases](https://github.com/wickra-lib/wickra/releases) — each archive
-has `wickra.h`, the optional `wickra.hpp` C++ wrapper, and the shared/static
-library — or build from source:
+Each GitHub release carries one `wickra-c-<target>.tar.gz` per platform
+(`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`, `x86_64-apple-darwin`,
+`aarch64-apple-darwin`, `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`):
+`include/` holds `wickra.h` and `wickra.hpp`, `lib/` the shared and the static
+library. Download it from the
+[releases page](https://github.com/wickra-lib/wickra/releases), or build it:
 
 ```bash
 cargo build -p wickra-c --release
-# -> target/release/libwickra.{so,dylib} or wickra.dll (+ import lib) + a staticlib
+# -> target/release/libwickra.{so,dylib} or wickra.dll (+ wickra.dll.lib), plus libwickra.a / wickra.lib
 ```
 
 Then compile against the header and link the library
@@ -42,52 +39,85 @@ Then compile against the header and link the library
 
 ## Quick start
 
+Trimmed from [`examples/c/streaming.c`](https://github.com/wickra-lib/wickra/blob/main/examples/c/streaming.c),
+which `ctest` builds and runs on Linux, macOS and Windows:
+
 ```c
 #include "wickra.h"
+#include <math.h>
+#include <stdio.h>
 
-struct Rsi *rsi = wickra_rsi_new(14);              /* NULL on invalid params */
-for (size_t i = 0; i < n; ++i) {
-    double v = wickra_rsi_update(rsi, prices[i]);  /* NaN during warmup       */
-    if (v == v && v > 70.0)                        /* v == v is the NaN check */
-        printf("overbought\n");
+int main(void) {
+    struct Rsi *rsi = wickra_rsi_new(14);                  /* NULL on a bad period */
+    struct MacdIndicator *macd = wickra_macd_indicator_new(12, 26, 9);
+    if (rsi == NULL || macd == NULL) return 1;
+
+    for (int t = 0; t < 120; ++t) {
+        double price = 100.0 + t * 0.05 + sin(t * 0.07) * 8.0;
+        double rv = wickra_rsi_update(rsi, price);         /* NaN until warmed up */
+        WickraMacdOutput m;
+        bool macd_ready = wickra_macd_indicator_update(macd, price, &m);
+        if (isfinite(rv) && macd_ready && rv > 70.0 && m.histogram < 0.0)
+            printf("t=%d  rsi=%.2f  macd_hist=%.4f  SELL?\n", t, rv, m.histogram);
+    }
+
+    wickra_rsi_free(rsi);
+    wickra_macd_indicator_free(macd);
+    return 0;
 }
-wickra_rsi_free(rsi);                              /* exactly once per _new   */
 ```
 
-Every indicator is an opaque handle with the same five functions —
-`_new` / `_update` / `_batch` / `_reset` / `_free`. `update` touches buffered state only, never the history behind the tick; there is no
-RAII across the C boundary, so each `_new` needs exactly one `_free`, and every
-function is NULL-safe (a NULL handle yields `NaN` or a no-op, never a crash).
-Multi-output indicators (MACD, Bollinger, ADX, …) take a pointer to a `#[repr(C)]`
-struct and return a `bool`. The optional `wickra.hpp` wraps any handle in a
-move-only `wickra::Handle` for exception-safe C++ lifetimes.
+Every indicator is an opaque handle and a set of `wickra_<name>_*` functions:
+`_new` (returns `NULL` when the core rejects the parameters), `_update`,
+`_batch` (the caller owns `out`, one slot per input), `_warmup_period`,
+`_is_ready`, `_name` (a static string, never freed), `_reset` and `_free`.
+Single-value indicators fed one series, plus ATR, MACD, Bollinger Bands, the
+Chaikin oscillator and Pearson correlation, also have `_batch_fast`. It runs a
+SIMD kernel for those that have one (the moving averages, RSI, ATR, MACD,
+Bollinger Bands, …) and writes the same values as `_batch` for the rest. A single-output `_update`
+returns a `double`, `NaN` during warmup; a multi-output one fills a
+`Wickra<Name>Output` struct and returns `bool`. The alt-chart bar builders have
+no `_warmup_period` / `_is_ready`: their `_update` writes the bars one candle
+completed into a caller buffer and returns how many, and `_drain` hands out
+those that did not fit. Each `_new` needs exactly one `_free`, and
+every function takes a `NULL` handle without crashing: `NaN`, `0`, `false` or
+nothing.
+
+The same library carries the data layer: `wickra_candle_reader_*` (OHLCV CSV),
+`wickra_tick_aggregator_*`, `wickra_resampler_*`, `wickra_binance_connect` /
+`wickra_binance_next` (live klines over a WebSocket) and
+`wickra_binance_fetch_klines` (REST history).
+
+For C++, `wickra.hpp` adds one class, `wickra::Handle<T, Free>`, a move-only owner that
+calls the matching `_free` at scope exit:
+
+```cpp
+wickra::Handle<Sma, wickra_sma_free> sma(wickra_sma_new(14));
+if (sma) {
+    double v = wickra_sma_update(sma.get(), 42.0);
+}
+```
 
 ## Benchmark
 
-`benchmarks/throughput.c` reports streaming and batch updates-per-second for
-`SMA`, `ATR` and `MACD`. As the thinnest binding it is the floor of the
-per-binding FFI overhead — not a cross-library ratio (the same Rust core runs
-under every binding); see the repository
-[BENCHMARKS.md](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md) §3.
+[`benchmarks/throughput.c`](https://github.com/wickra-lib/wickra/blob/main/bindings/c/benchmarks/throughput.c)
+times `SMA(20)`, `ATR(14)` and `MACD(12,26,9)`. With nothing between the caller
+and the core, C is the binding that comes closest to Rust: on the reference
+machine `SMA(20)` streams 397 M updates/s, and its batch and fast batch write
+1 131 and 3 140 M values/s into a reused buffer
+([BENCHMARKS.md §3](https://github.com/wickra-lib/wickra/blob/main/BENCHMARKS.md#3-per-binding-throughput--the-cost-of-the-boundary)).
 
 ```bash
 cargo build -p wickra-c --release
-cmake -S benchmarks -B build && cmake --build build
-./build/throughput
+cmake -S bindings/c/benchmarks -B build/cbench && cmake --build build/cbench
+./build/cbench/throughput
 ```
 
 ## Documentation
 
-The full indicator catalogue, guides, quickstarts, and API reference live in
-the main repository and documentation site:
-
-- **Repository & full indicator list:** <https://github.com/wickra-lib/wickra>
-- **Docs** (C quickstart, cookbook, TA-Lib migration): <https://docs.wickra.org/Quickstart-C>
-- **Runnable examples:** [`examples/c/`](https://github.com/wickra-lib/wickra/tree/main/examples/c)
-
-Wickra ships native bindings for Python, Node.js, WASM and Rust, plus this
-C ABI hub that any C-capable language (C, C++, C#, Go, Java, R) links against —
-all exposing the same indicators from the shared Rust core.
+- **C / C++ quickstart:** <https://docs.wickra.org/Quickstart-C>
+- **Examples:** [`examples/c/`](https://github.com/wickra-lib/wickra/tree/main/examples/c) — streaming, a CSV backtest, resampling, three strategies, OpenMP fan-out, the Binance fetch and the C++ wrapper
+- **Repository:** <https://github.com/wickra-lib/wickra>
 
 ## Security
 

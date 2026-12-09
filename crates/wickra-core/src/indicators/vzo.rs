@@ -105,7 +105,9 @@ impl Indicator for Vzo {
             // No volume in the smoothing window -> ratio undefined; report 0.
             return Some(0.0);
         }
-        Some(100.0 * vp_v / tv_v)
+        // Divide first: once every bar in the smoothing's memory is an up (or
+        // down) bar the two averages agree and the value is exactly +/-100.
+        Some(100.0 * (vp_v / tv_v))
     }
 
     fn reset(&mut self) {

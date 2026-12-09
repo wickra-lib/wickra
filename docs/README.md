@@ -33,7 +33,10 @@ That includes:
 
 ## Editing the docs
 
-The documentation site is a separate git repository at
-`https://github.com/wickra-lib/wickra-docs`. Open a pull request there to
-propose changes; the site is built with VitePress and deploys to
-`docs.wickra.org`.
+The pages are Markdown files in
+[`wickra-lib/wickra-docs`](https://github.com/wickra-lib/wickra-docs), one
+`Indicators/Indicator-<Name>.md` per indicator; a pull request there changes the site,
+which VitePress builds and serves at `docs.wickra.org`. When an indicator is
+added here, its page, its row in `Indicators-Overview.md` and its entry in
+`.vitepress/sidebar.ts` go into that repository, and its page counts are
+written by the docs repository's own `scripts/sync-doc-counts.mjs`.

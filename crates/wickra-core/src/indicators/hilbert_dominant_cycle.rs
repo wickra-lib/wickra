@@ -13,9 +13,12 @@ use crate::traits::Indicator;
 /// rate-limited, clamped and EMA-smoothed (0.2/0.8, then 0.33/0.67). From *Rocket Science for Traders* (Ehlers 2001, ch. 7),
 /// implementation aligned with the formulation used in TA-Lib's `HT_DCPERIOD`.
 ///
-/// The output is clamped to the band `[6, 50]` bars, which Ehlers identifies
-/// as the meaningful tradable cycle range. The estimator emits its first
-/// value after ~50 inputs as the moving-average chain fills.
+/// Each period estimate is clamped to the band `[6, 50]` bars, which Ehlers
+/// identifies as the meaningful tradable cycle range. The output is that
+/// estimate smoothed from a start of zero, as in TA-Lib, so it settles into
+/// the band over the first values and can sit just below `6` there. The
+/// estimator emits its first value after ~50 inputs as the moving-average
+/// chain fills.
 ///
 /// # Example
 ///

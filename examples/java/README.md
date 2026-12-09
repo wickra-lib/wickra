@@ -30,6 +30,9 @@ flag the FFM API needs.)
 | `fetch_btcusdt` | Download real BTCUSDT klines from the Binance REST API into a CSV. | `org.wickra.examples.FetchBtcusdt` |
 | `live_binance` | Stream live Binance klines through EMA(20) over a WebSocket. | `org.wickra.examples.LiveBinance` |
 
-`fetch_btcusdt` and `live_binance` require network access; the rest run offline
-on deterministic synthetic data. Shared helpers (synthetic data, CSV loader,
-equity summary) live in `MarketData` and `Equity`.
+CI compiles the module on Linux, macOS and Windows and runs the seven classes
+that need no network through `exec:exec`. `FetchBtcusdt` calls
+`BinanceFeed.fetchKlines` and `LiveBinance` opens a `BinanceFeed`, both from the
+`org.wickra` jar itself — no HTTP or JSON library on the classpath. Shared
+helpers (synthetic data, CSV loader, equity summary) live in `MarketData` and
+`Equity`.
