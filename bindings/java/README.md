@@ -35,14 +35,14 @@ Maven:
 <dependency>
   <groupId>org.wickra</groupId>
   <artifactId>wickra</artifactId>
-  <version>2.2.1</version>
+  <version>2.2.2</version>
 </dependency>
 ```
 
 Gradle:
 
 ```kotlin
-implementation("org.wickra:wickra:2.2.1")
+implementation("org.wickra:wickra:2.2.2")
 ```
 
 The jar carries the release's C ABI library under `/native/<os>-<arch>/`

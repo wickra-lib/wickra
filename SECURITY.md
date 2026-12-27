@@ -2,13 +2,13 @@
 
 ## Supported versions
 
-Security fixes are applied to the latest released version, `2.2.1`, only; please
+Security fixes are applied to the latest released version, `2.2.2`, only; please
 upgrade to the newest release before reporting an issue.
 
 | Version | Supported |
 | --- | --- |
-| 2.2.1 (latest) | :white_check_mark: |
-| < 2.2.1 | :x: |
+| 2.2.2 (latest) | :white_check_mark: |
+| < 2.2.2 | :x: |
 
 ## Reporting a vulnerability
 
