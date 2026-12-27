@@ -91,10 +91,11 @@ times to get there.
   families — candlesticks, harmonic & chart patterns, market profile, market
   breadth, Renko/Kagi/Point&Figure bars, Ehlers DSP cycles, risk/performance
   metrics — **every single one updating incrementally**, with no pass over the
-  history behind the tick. TA-Lib ships ~150 and none of them stream.
+  history behind the tick, from the very first price: a stream needs no history
+  to open.
 - **One Rust core, five first-class targets.** Native **Rust · Python · Node.js ·
   WASM** plus a **C ABI** for C, C++, C#, Go, Java, R and any other C-capable language —
-  identical math, identical results, zero per-language reimplementation and zero
+  one implementation, zero per-language reimplementation and zero
   GIL bottleneck.
 - **Correct by construction, not by hope.** Every `update` validates its input,
   runs a real warmup, and returns an `Option` so a single bad tick can't silently
@@ -110,14 +111,15 @@ times to get there.
   to the platform's math library rather than to Wickra, so the runners compare to
   a relative tolerance. See [Verification](#verification).)
 - **Orders of magnitude faster where it counts.** In streaming Wickra is **9–56×**
-  faster than the only other incremental peer and **thousands of times** faster
-  than recompute-on-every-tick libraries. On batch the opt-in `batch_fast` beats
+  faster than `talipp`, the other incremental Python library measured, and
+  **thousands of times** faster than calling an array function again on every
+  tick. On batch the opt-in `batch_fast` beats
   TA-Lib and tulipy on every Python row and `kand` on every Rust row; the exact
   `batch` — bit for bit the streaming result — still wins RSI, MACD, Bollinger
   and ATR in Rust. Every number, losses included, is in
   [BENCHMARKS.md](BENCHMARKS.md).
 - **Install in one line, anywhere.** `pip install wickra` / `npm install wickra` —
-  precompiled wheels and binaries, **no C toolchain, none of TA-Lib's setup pain**.
+  precompiled wheels and binaries, **no C toolchain, nothing else pulled in**.
   macOS · Linux · Windows.
 - **Batteries included — zero third-party deps, in every language.** A full native
   data layer ships in the box: a CSV candle reader, a tick-to-candle aggregator, a
@@ -129,7 +131,7 @@ times to get there.
 - **Truly permissive.** **MIT OR Apache-2.0** — drop it straight into commercial
   and closed-source work.
 
-Every other library forces one of those compromises. Wickra doesn't:
+How the libraries compare (TA-Lib as of its Python package 0.8.4):
 
 | Library          | Install     | Streaming   | Languages                   | Indicators | Active |
 |------------------|-------------|-------------|-----------------------------|-----------:|--------|
@@ -137,13 +139,16 @@ Every other library forces one of those compromises. Wickra doesn't:
 | kand             | clean       | yes         | Python · WASM · Rust        |       ~60  | yes    |
 | ta-rs            | clean       | yes         | Rust only                   |       ~30  | stale  |
 | yata             | clean       | partial     | Rust only                   |       ~35  | yes    |
-| TA-Lib           | yes (C deps)| no          | many bindings               |      ~150  | barely |
+| TA-Lib           | clean       | yes, since 0.8 | C/C++ · Java · C# · Rust · TypeScript · Python | 200+ | yes |
 | pandas-ta        | clean       | no          | Python                      |      ~130  | slow   |
 | finta            | clean       | no          | Python                      |       ~80  | stale  |
 | talipp           | clean       | yes         | Python                      |       ~40  | yes    |
 
-Broad, multi-language, streaming-native **and** honest about its trade-offs — at
-the same time. That's the combination no one else ships.
+What sets Wickra apart is the sum: the largest catalogue of the table, ten
+languages on one core, and one object that streams and runs the batch. The
+trade-offs are in [BENCHMARKS.md](BENCHMARKS.md), losses included; the page
+[Wickra vs TA-Lib](https://docs.wickra.org/Wickra-vs-TA-Lib) compares the two in
+detail.
 
 ## Why Wickra exists
 
@@ -160,8 +165,10 @@ the window you configure, never by how much history has gone before it. Most
 indicators do constant work; the ones that need an order statistic or a full-window
 pass — a rolling quantile keeps its window sorted, CCI averages absolute
 deviations — scale with the period, not the series. In **streaming** — the
-workload it is built for — it is **9–56× faster** than the only other incremental
-peer and **thousands of times** faster than recompute-on-every-tick libraries.
+workload it is built for — it is **9–56× faster** than `talipp` from Python and
+**thousands of times** faster than an array function called again on every tick.
+TA-Lib was measured in version 0.6.8, before it had a streaming API; its handles
+of the 0.8 line are not in these figures.
 
 **Batch** comes in two forms. `batch` is bit for bit what streaming gives; the
 opt-in `batch_fast` runs SIMD kernels that reorder the arithmetic and agree with

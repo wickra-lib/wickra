@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   resampler and Binance feed; the Python, Node.js and WASM wrappers are written
   by hand, not regenerated from the core; and `fuzz/README.md` now lists all
   thirteen targets.
+- **README and BENCHMARKS.md describe TA-Lib as it is now.** Its 0.8 line has a
+  streaming API, wheels with the C library inside and more than 200 functions;
+  both files called it batch-only and hard to install. The figures stay: they
+  were measured with `ta-lib` 0.6.8, its Function API called again on every tick,
+  and the text now says so.
 - **Dependency updates from Dependabot (#522-#526).** `napi` 3.16.3,
   `napi-derive` 3.7.2 and `napi-build` 2.7.0 (#523) and `@napi-rs/cli` 3.11.1
   (#522) for the Node.js binding, `Microsoft.NET.Test.Sdk` 18.12.0 for the C#
@@ -53,10 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- **`Cargo.lock` takes `serde_json` 1.0.157 and `pin-project-lite` 0.2.19.**
-  `cargo deny check` failed on `serde_json` 1.0.154 (RUSTSEC-2026-0649,
-  RUSTSEC-2026-0650, RUSTSEC-2026-0659) and on the yanked `pin-project-lite`
-  0.2.17. The lock file is what CI and the release builds compile; the
+- **`Cargo.lock` takes `serde_json` 1.0.157, `pin-project-lite` 0.2.19 and
+  `serde` 1.0.230.** `cargo deny check` failed on `serde_json` 1.0.154
+  (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659) and on the yanked
+  `pin-project-lite` 0.2.17 and `serde` 1.0.229. The lock file is what CI and the release builds compile; the
   published crates leave the choice to the depending project, as before.
 
 ### Fixed
