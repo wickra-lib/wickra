@@ -122,7 +122,11 @@ impl Indicator for PolarizedFractalEfficiency {
         let span = self.period as f64;
         let straight = net.mul_add(net, span * span).sqrt();
         let raw = 100.0 * direction * straight / self.segment_sum;
-        self.ema.update(raw)
+        // The straight line is never longer than the path, but on a constant
+        // slope both are equal and round apart (the raw value read
+        // 100.00000000000001), and the EMA of a constant 100 is not 100 for
+        // every period. Hold the smoothed value to its [-100, 100] range.
+        self.ema.update(raw).map(|v| v.clamp(-100.0, 100.0))
     }
 
     fn reset(&mut self) {

@@ -97,7 +97,10 @@ impl Indicator for TradeImbalance {
         if total <= 0.0 {
             return Some(0.0);
         }
-        Some((self.buy_sum - self.sell_sum) / total)
+        // The running sums add and subtract, so after a side leaves the window
+        // its sum can be a tiny residual instead of 0 and push the ratio a few
+        // ulp past +/-1 (-1.0000000000000018 seen). Hold it to [-1, 1].
+        Some(((self.buy_sum - self.sell_sum) / total).clamp(-1.0, 1.0))
     }
 
     fn reset(&mut self) {

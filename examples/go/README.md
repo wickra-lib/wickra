@@ -5,14 +5,16 @@ is a small `main` program in its own directory; they share the deterministic
 synthetic data, CSV loader, and equity summary in
 [`internal/market`](internal/market).
 
-The binding links against the prebuilt Wickra C ABI library, so build and stage
-it once before running anything:
+`go.mod` replaces the binding with `../../bindings/go`, whose cgo flags link
+`lib/<goos>_<goarch>/`. Build the C ABI library and copy it into the directory
+for your platform once before running anything:
 
 ```bash
 cargo build -p wickra-c --release
-cp target/release/libwickra.so   bindings/go/lib/    # Linux
-cp target/release/libwickra.dylib bindings/go/lib/   # macOS
-cp target/release/wickra.dll     bindings/go/lib/    # Windows (also put it on PATH)
+mkdir -p bindings/go/lib/linux_amd64                                # match your GOOS_GOARCH
+cp target/release/libwickra.so    bindings/go/lib/linux_amd64/      # Linux
+cp target/release/libwickra.dylib bindings/go/lib/darwin_arm64/     # macOS (arm64)
+cp target/release/wickra.dll      bindings/go/lib/windows_amd64/    # Windows (also put it on PATH)
 ```
 
 Then run any example from the `examples/go` module:
@@ -34,5 +36,7 @@ go run ./streaming
 | `fetch_btcusdt` | Download real BTCUSDT klines from the Binance REST API into a CSV. | `go run ./fetch_btcusdt` |
 | `live_binance` | Stream live Binance klines through EMA(20) over a WebSocket. | `go run ./live_binance` |
 
-`fetch_btcusdt` and `live_binance` require network access; the rest run offline
-on deterministic synthetic data.
+CI builds every directory with `go build ./...` and runs the seven offline ones
+on the three OSes. `fetch_btcusdt` reads the REST endpoint with `net/http` from
+the standard library, and `live_binance` opens the binding's own
+`wickra.NewBinanceFeed`; both need the network, so CI only compiles them.

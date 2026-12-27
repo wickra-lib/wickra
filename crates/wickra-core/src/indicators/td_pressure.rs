@@ -101,7 +101,9 @@ impl Indicator for TdPressure {
         let v = if mean_v == 0.0 {
             0.0
         } else {
-            100.0 * mean_p / mean_v
+            // Divide first: when every bar's pressure is its whole volume the
+            // quotient is exactly 1 and the value exactly 100.
+            100.0 * (mean_p / mean_v)
         };
         self.last_value = Some(v);
         Some(v)

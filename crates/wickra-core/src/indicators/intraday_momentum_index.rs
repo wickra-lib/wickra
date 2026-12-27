@@ -84,7 +84,10 @@ impl IntradayMomentumIndex {
         if denom == 0.0 {
             Some(50.0)
         } else {
-            Some(100.0 * self.sum_gain / denom)
+            // Divide first, so a window without losses reads exactly 100. The
+            // running sums add and subtract, so a side that left the window can
+            // leave a residual of either sign; the quotient is held to [0, 1].
+            Some(100.0 * (self.sum_gain / denom).clamp(0.0, 1.0))
         }
     }
 }

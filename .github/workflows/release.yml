@@ -269,7 +269,7 @@ jobs:
       # consumers can audit the published dependency tree without
       # re-resolving Cargo.lock.
       - name: Install cargo-cyclonedx
-        uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         timeout-minutes: 10 # fail fast on a stuck download instead of hanging the job
         with:
           tool: cargo-cyclonedx
@@ -340,7 +340,7 @@ jobs:
           python-version: "3.11"
       - name: Sync root README into bindings/python so it ships with the wheel
         shell: bash
-        run: cp README.md bindings/python/README.md
+        run: node .github/scripts/readme-links.mjs README.md bindings/python/README.md
       # The container image comes from quay.io, which has failed whole
       # afternoons (502/504 on the manifest). The first attempt may fail
       # without failing the row; a pause and one identical retry follow, the
@@ -408,7 +408,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Sync root README into bindings/python so it ships in the sdist
-        run: cp README.md bindings/python/README.md
+        run: node .github/scripts/readme-links.mjs README.md bindings/python/README.md
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           working-directory: bindings/python
@@ -695,7 +695,7 @@ jobs:
         # the canonical root README in just before the publish so every
         # registry shows the same project page.
         shell: bash
-        run: cp ../../README.md README.md
+        run: node ../../.github/scripts/readme-links.mjs ../../README.md README.md
         working-directory: bindings/node
 
       - name: Publish main package to npm (idempotent)
@@ -799,7 +799,7 @@ jobs:
       - name: Install wasm-pack (latest, via prebuilt binary)
         # See the matching note in ci.yml: jetli's default installs an old
         # 0.10.x wasm-pack whose build subcommand rejects --features.
-        uses: taiki-e/install-action@5488ac5a951645ce95062214902ac4b6bc1a1037 # v2.87.32
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         timeout-minutes: 10 # fail fast on a stuck download instead of hanging the job
         with:
           tool: wasm-pack
@@ -808,7 +808,7 @@ jobs:
         # wasm-pack copies the crate's README.md into the generated pkg/
         # directory it then publishes. Refresh it from the canonical root
         # README right before the build.
-        run: cp README.md bindings/wasm/README.md
+        run: node .github/scripts/readme-links.mjs README.md bindings/wasm/README.md
 
       - name: Build WASM package (bundler target)
         run: wasm-pack build bindings/wasm --target bundler --release --features panic-hook
@@ -821,7 +821,7 @@ jobs:
             const pkg = JSON.parse(fs.readFileSync('package.json'));
             pkg.author = 'kingchenc <support@wickra.org>';
             pkg.repository = { type: 'git', url: 'https://github.com/wickra-lib/wickra' };
-            pkg.homepage = 'https://github.com/wickra-lib/wickra';
+            pkg.homepage = 'https://wickra.org';
             pkg.bugs = { url: 'https://github.com/wickra-lib/wickra/issues' };
             pkg.license = 'MIT OR Apache-2.0';
             fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
@@ -1115,7 +1115,7 @@ jobs:
       # setup-java writes a settings.xml with the 'central' server credentials
       # (mapped from the env vars below) and imports the GPG signing key.
       - name: Set up JDK 25 + Maven Central credentials + GPG
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "25"
@@ -1141,10 +1141,12 @@ jobs:
           shell: bash
           command: |
             set -eo pipefail
-            # Maven prints its errors on stdout, which the substitution takes;
-            # print it, or a failure here shows nothing in the log.
-            if ! version=$(mvn -B -q -f bindings/java help:evaluate -Dexpression=project.version -DforceStdout); then
-              echo "$version"
+            # The version is read from the pom itself. Asking Maven for it
+            # (help:evaluate) first downloads maven-help-plugin from Central,
+            # and that download is what Central's throttling (429) broke.
+            version=$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).getroot().findtext("{http://maven.apache.org/POM/4.0.0}version", ""))' bindings/java/pom.xml)
+            if [ -z "$version" ]; then
+              echo "::error::bindings/java/pom.xml has no project <version>"
               exit 1
             fi
             url="https://repo1.maven.org/maven2/org/wickra/wickra/${version}/wickra-${version}.pom"
@@ -1270,7 +1272,7 @@ jobs:
       - name: Set up Go
         id: setup-go
         continue-on-error: true
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "stable"
           cache: false
@@ -1284,7 +1286,7 @@ jobs:
 
       - name: Set up Go (retry)
         if: steps.setup-go.outcome == 'failure'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "stable"
           cache: false
@@ -1332,7 +1334,7 @@ jobs:
       # commit goes through the API, so GitHub signs it.
       - name: Mint a token for wickra-go
         id: mirror-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.WICKRA_BOT_CLIENT_ID }}
           private-key: ${{ secrets.WICKRA_BOT_PRIVATE_KEY }}
@@ -1436,7 +1438,7 @@ jobs:
           echo "asset-count=$(find release-assets -type f | wc -l)"
 
       - name: Create / update the draft GitHub Release with assets
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: Wickra ${{ steps.tag.outputs.tag }}

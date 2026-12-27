@@ -21,16 +21,21 @@ the last place.
 ## 1. Streaming — the structural win
 
 Live trading feeds one tick at a time. Wickra updates every indicator
-incrementally, with no pass over the history behind the tick;
-batch-only libraries (TA-Lib, tulipy, finta, pandas-ta) have no incremental API
-and must recompute the whole history on every tick. Only `talipp` (Python),
-`ta-rs` / `yata` (Rust) and QuanTAlib (.NET, section 2) carry real per-tick
-state. This is the gap the library was built to expose.
+incrementally, with no pass over the history behind the tick. A function over an
+array keeps no state: called on every tick, it recomputes the whole history. That
+is how TA-Lib's Function API, tulipy, finta and pandas-ta were measured here;
+`talipp` (Python), `kand`, `ta-rs` and `yata` (Rust) and QuanTAlib (.NET,
+section 2) carry per-tick state and were measured through it.
+
+The TA-Lib of these runs is the Python package `ta-lib` 0.6.8. Since its 0.8 line
+TA-Lib has a streaming API too — `talib.stream` opens a handle over a history and
+then takes one bar at a time. It has not been measured, so the TA-Lib column says
+what a repeated `talib.RSI(close)` costs, not how fast TA-Lib streams.
 
 **Python — per-tick latency** (seed 5 000 bars, then feed 10 000 ticks one at a
 time):
 
-| Indicator        | **★&nbsp;Wickra** | talipp           | TA-Lib (recompute)    |
+| Indicator        | **★&nbsp;Wickra** | talipp           | TA-Lib 0.6.8, called again |
 |------------------|------------------:|------------------|-----------------------|
 | SMA(20)          | **0.061 µs ★**    | 0.54 µs (9×)     | 234 µs (3 800×)       |
 | EMA(20)          | **0.064 µs ★**    | 0.73 µs (11×)    | 242 µs (3 800×)       |
@@ -38,10 +43,9 @@ time):
 | MACD(12, 26, 9)  | **0.084 µs ★**    | 4.30 µs (51×)    | 278 µs (3 300×)       |
 | Bollinger(20, 2) | **0.102 µs ★**    | 5.69 µs (56×)    | 270 µs (2 600×)       |
 
-Against the only other incremental Python peer Wickra is **9–56× faster**;
-against the recompute-on-every-tick libraries it is **1 800–15 400× faster**
-(`finta` RSI hits 15 400×). tulipy / pandas-ta land in the same recompute
-band as TA-Lib.
+Against `talipp` Wickra is **9–56× faster**; against an array function called
+again on every tick it is **1 800–15 400× faster** (`finta` RSI hits 15 400×).
+tulipy and pandas-ta land in the same band as `talib.RSI`.
 
 **Rust — per-tick latency** (whole 50 000-bar series, µs, lower = faster):
 
@@ -104,7 +108,7 @@ and EMA, where keeping streaming's bits fixes the order of the additions.
 geometric-Brownian-motion feed, seed 42, BenchmarkDotNet `ShortRun` on .NET 10,
 mean µs, lower = faster). Every library writes into a buffer the caller keeps:
 Wickra's `Batch` and `BatchFast` into a `Span`, QuanTAlib's span `Batch`,
-TA-Lib's output array:
+the output array of TA-Lib's .NET port (`TALib.NETCore` 0.5.0):
 
 | Indicator   | Wickra | Wickra fast | QuanTAlib | TA-Lib | Wickra streaming | QuanTAlib streaming |
 |-------------|-------:|------------:|----------:|-------:|-----------------:|--------------------:|

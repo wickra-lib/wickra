@@ -20,6 +20,12 @@ use crate::traits::Indicator;
 /// `CI > 61.8` ranging, `CI < 38.2` trending. A perfectly flat window yields
 /// `100` by convention.
 ///
+/// `CI` is not capped at `100`: the first bar's true range reaches back to the
+/// close before the window, so a gap from that close into the window adds
+/// travel the window's span does not contain. With a short period that can
+/// push the reading above `100` (a two-bar window read `107.9` on a gapping
+/// uptrend).
+///
 /// # Example
 ///
 /// ```

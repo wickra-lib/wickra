@@ -94,7 +94,10 @@ impl TwiggsMoneyFlow {
         if vol_ema == 0.0 {
             0.0
         } else {
-            ad_ema / vol_ema
+            // `|ad| <= volume` bar by bar, but the two Wilder averages round
+            // separately: a run of bars closing on their true high read
+            // 1.0000000000000002. Hold the ratio to its [-1, 1] range.
+            (ad_ema / vol_ema).clamp(-1.0, 1.0)
         }
     }
 }

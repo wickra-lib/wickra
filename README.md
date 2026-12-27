@@ -91,10 +91,11 @@ times to get there.
   families — candlesticks, harmonic & chart patterns, market profile, market
   breadth, Renko/Kagi/Point&Figure bars, Ehlers DSP cycles, risk/performance
   metrics — **every single one updating incrementally**, with no pass over the
-  history behind the tick. TA-Lib ships ~150 and none of them stream.
+  history behind the tick, from the very first price: a stream needs no history
+  to open.
 - **One Rust core, five first-class targets.** Native **Rust · Python · Node.js ·
   WASM** plus a **C ABI** for C, C++, C#, Go, Java, R and any other C-capable language —
-  identical math, identical results, zero per-language reimplementation and zero
+  one implementation, zero per-language reimplementation and zero
   GIL bottleneck.
 - **Correct by construction, not by hope.** Every `update` validates its input,
   runs a real warmup, and returns an `Option` so a single bad tick can't silently
@@ -110,14 +111,15 @@ times to get there.
   to the platform's math library rather than to Wickra, so the runners compare to
   a relative tolerance. See [Verification](#verification).)
 - **Orders of magnitude faster where it counts.** In streaming Wickra is **9–56×**
-  faster than the only other incremental peer and **thousands of times** faster
-  than recompute-on-every-tick libraries. On batch the opt-in `batch_fast` beats
+  faster than `talipp`, the other incremental Python library measured, and
+  **thousands of times** faster than calling an array function again on every
+  tick. On batch the opt-in `batch_fast` beats
   TA-Lib and tulipy on every Python row and `kand` on every Rust row; the exact
   `batch` — bit for bit the streaming result — still wins RSI, MACD, Bollinger
   and ATR in Rust. Every number, losses included, is in
   [BENCHMARKS.md](BENCHMARKS.md).
 - **Install in one line, anywhere.** `pip install wickra` / `npm install wickra` —
-  precompiled wheels and binaries, **no C toolchain, none of TA-Lib's setup pain**.
+  precompiled wheels and binaries, **no C toolchain, nothing else pulled in**.
   macOS · Linux · Windows.
 - **Batteries included — zero third-party deps, in every language.** A full native
   data layer ships in the box: a CSV candle reader, a tick-to-candle aggregator, a
@@ -129,7 +131,7 @@ times to get there.
 - **Truly permissive.** **MIT OR Apache-2.0** — drop it straight into commercial
   and closed-source work.
 
-Every other library forces one of those compromises. Wickra doesn't:
+How the libraries compare (TA-Lib as of its Python package 0.8.4):
 
 | Library          | Install     | Streaming   | Languages                   | Indicators | Active |
 |------------------|-------------|-------------|-----------------------------|-----------:|--------|
@@ -137,13 +139,16 @@ Every other library forces one of those compromises. Wickra doesn't:
 | kand             | clean       | yes         | Python · WASM · Rust        |       ~60  | yes    |
 | ta-rs            | clean       | yes         | Rust only                   |       ~30  | stale  |
 | yata             | clean       | partial     | Rust only                   |       ~35  | yes    |
-| TA-Lib           | yes (C deps)| no          | many bindings               |      ~150  | barely |
+| TA-Lib           | clean       | yes, since 0.8 | C/C++ · Java · C# · Rust · TypeScript · Python | 200+ | yes |
 | pandas-ta        | clean       | no          | Python                      |      ~130  | slow   |
 | finta            | clean       | no          | Python                      |       ~80  | stale  |
 | talipp           | clean       | yes         | Python                      |       ~40  | yes    |
 
-Broad, multi-language, streaming-native **and** honest about its trade-offs — at
-the same time. That's the combination no one else ships.
+What sets Wickra apart is the sum: the largest catalogue of the table, ten
+languages on one core, and one object that streams and runs the batch. The
+trade-offs are in [BENCHMARKS.md](BENCHMARKS.md), losses included; the page
+[Wickra vs TA-Lib](https://docs.wickra.org/Wickra-vs-TA-Lib) compares the two in
+detail.
 
 ## Why Wickra exists
 
@@ -160,8 +165,10 @@ the window you configure, never by how much history has gone before it. Most
 indicators do constant work; the ones that need an order statistic or a full-window
 pass — a rolling quantile keeps its window sorted, CCI averages absolute
 deviations — scale with the period, not the series. In **streaming** — the
-workload it is built for — it is **9–56× faster** than the only other incremental
-peer and **thousands of times** faster than recompute-on-every-tick libraries.
+workload it is built for — it is **9–56× faster** than `talipp` from Python and
+**thousands of times** faster than an array function called again on every tick.
+TA-Lib was measured in version 0.6.8, before it had a streaming API; its handles
+of the 0.8 line are not in these figures.
 
 **Batch** comes in two forms. `batch` is bit for bit what streaming gives; the
 opt-in `batch_fast` runs SIMD kernels that reorder the arithmetic and agree with
@@ -248,9 +255,12 @@ as one column each. `Doji` is direction-less by default (`+1.0` / `0.0`);
 construct it in signed mode (`Doji::new().signed()`, `Doji(signed=True)`,
 `new Doji(true)`) for a dragonfly / gravestone `±1` reading.
 
-Adding a new indicator means implementing one trait in Rust; every binding
-inherits it automatically (the C ABI — and the C#, Go, Java and R bindings generated from
-it — regenerate from the core).
+Adding a new indicator means implementing one trait in Rust. The C ABI, and the
+C#, Go, Java and R bindings generated from its header, regenerate from the core;
+the Python, Node.js and WASM wrappers are written by hand. CI fails when one of
+them lacks a method the header has: `scripts/check_binding_surface.py` reads the
+Python and Node.js surfaces from the repository, and
+`bindings/wasm/tests/completeness.test.js` checks the built WASM module.
 
 ## Languages
 
@@ -262,9 +272,9 @@ it — regenerate from the core).
 | Rust              | `cargo add wickra`                            | `examples/rust/src/bin/backtest.rs` |
 | C / C++ (C ABI)   | header + library, see [`bindings/c`](bindings/c) | `examples/c/streaming.c` |
 | C# (C ABI) | `dotnet add package Wickra`, see [`bindings/csharp`](bindings/csharp) | `examples/csharp/streaming` |
-| Go (cgo, C ABI)   | `go get github.com/wickra-lib/wickra/bindings/go`, see [`bindings/go`](bindings/go) | `examples/go/streaming` |
+| Go (cgo, C ABI)   | `go get github.com/wickra-lib/wickra-go/v2`, see [`bindings/go`](bindings/go) | `examples/go/streaming` |
 | Java (FFM, C ABI)  | Maven Central `org.wickra:wickra`, see [`bindings/java`](bindings/java) | `examples/java` (`Streaming`) |
-| R (`.Call`, C ABI) | `R CMD INSTALL bindings/r`, see [`bindings/r`](bindings/r) | `examples/r/streaming.R` |
+| R (`.Call`, C ABI) | `install.packages("wickra", repos = "https://wickra-lib.r-universe.dev")`, see [`bindings/r`](bindings/r) | `examples/r/streaming.R` |
 
 Each binding ships several runnable examples (streaming, backtest, live feed);
 [`examples/README.md`](examples/README.md) is the full cross-language index.
@@ -287,18 +297,18 @@ Node.js, WASM, C#) need only the runtime; the C-ABI bindings that compile on
 install — Go (cgo) and R (`.Call`) — also need a C compiler, and Java runs with
 `--enable-native-access=ALL-UNNAMED`.
 
-| Language    | Package                              | Minimum supported          |
+| Language    | Where Wickra comes from              | Oldest version that works  |
 |-------------|--------------------------------------|----------------------------|
 | Rust        | crates.io · `wickra`                 | 1.86 (MSRV)                |
-| Python      | PyPI · `wickra` (abi3 wheel)         | 3.9 (tested through 3.13)  |
-| Node.js     | npm · `wickra` (N-API 8)             | 20 (tested on 22 · 24 LTS) |
-| WASM        | npm · `wickra-wasm`                  | any modern JS engine       |
-| C           | `wickra.h` + library (releases)      | C99 compiler               |
+| Python      | PyPI · `wickra`, one `abi3-py39` wheel per platform | 3.9 (CI runs 3.9, 3.11, 3.12, 3.13) |
+| Node.js     | npm · `wickra` (N-API 8)             | 22 (CI runs 22 · 24)       |
+| WASM        | npm · `wickra-wasm` (wasm-pack `bundler` build) | a bundler that loads `.wasm` imports |
+| C           | `wickra-c-<target>.tar.gz` on GitHub Releases | C99 compiler      |
 | C++         | `wickra.hpp` over the C ABI          | C++14 compiler             |
 | C#          | NuGet · `Wickra`                     | .NET 8 (`net8.0`)          |
 | Go          | module · `wickra-lib/wickra-go/v2`   | Go 1.23 (cgo)              |
 | Java        | Maven Central · `org.wickra:wickra`  | Java 22 (FFM / Panama)     |
-| R           | source package                       | R ≥ 4.1 (Rtools on Win.)   |
+| R           | r-universe · `wickra`                | R 4.1 (`Depends` in `DESCRIPTION`) |
 
 Full per-language detail (runtime vs. build-from-source) is on the
 [Requirements page](https://docs.wickra.org/Requirements) in the docs.
@@ -423,7 +433,8 @@ cmake --build examples/c/build && ctest --test-dir examples/c/build --output-on-
 dotnet test bindings/csharp/Wickra.Tests/Wickra.Tests.csproj
 
 # Go binding (requires a C compiler for cgo; links the C ABI above)
-cp target/release/libwickra.so bindings/go/lib/   # .dylib on macOS, wickra.dll on Windows
+mkdir -p bindings/go/lib/linux_amd64               # cgo links lib/<goos>_<goarch>/
+cp target/release/libwickra.so bindings/go/lib/linux_amd64/   # .dylib on macOS, wickra.dll on Windows
 cd bindings/go && go test ./...
 
 # R binding (requires a C toolchain / Rtools; links the C ABI above)
@@ -493,34 +504,40 @@ cross-language marshalling bugs in the Java and R bindings.
 
 ## Ecosystem
 
-Wickra is the core library. The same data-driven core + ten-language binding
-pattern powers a family of products built on it:
+This repository is the bottom of the family: the other 24 products reach the
+indicators above in one of five ways, so a change to `wickra-core` shows up in
+each of them through its own lock file, not through a copy of the code.
 
-- [**wickra**](https://github.com/wickra-lib/wickra) — main library (Rust core + Python / Node.js / WASM bindings + a C ABI for C / C++ / C# / Go / Java / R)
-- [**wickra-playground**](https://github.com/wickra-lib/wickra-playground) — a polyglot strategy playground: one StrategySpec live side by side in Python, Rust, JS and Go, entirely in the browser
-- [**wickra-exchange**](https://github.com/wickra-lib/wickra-exchange) — unified market-data + execution across ten crypto exchanges
-- [**wickra-backtest**](https://github.com/wickra-lib/wickra-backtest) — event-driven backtester over the Wickra core
-- [**wickra-terminal**](https://github.com/wickra-lib/wickra-terminal) — the trading terminal: a TUI and a browser renderer over the stack
-- [**wickra-screener**](https://github.com/wickra-lib/wickra-screener) — parallel multi-symbol screening over 495 streaming indicators
-- [**wickra-xray**](https://github.com/wickra-lib/wickra-xray) — market-microstructure explorer: footprint, order-book heatmap, liquidation map, funding/OI divergence
-- [**wickra-radar**](https://github.com/wickra-lib/wickra-radar) — perp-universe alert radar: OI delta, funding flip, book imbalance, liquidation clusters, OI/price divergence
-- [**wickra-copilot**](https://github.com/wickra-lib/wickra-copilot) — local market copilot grounded in real order-book, liquidation and funding microstructure
-- [**wickra-shazam**](https://github.com/wickra-lib/wickra-shazam) — match an asset's current microstructure fingerprint against its entire history
-- [**wickra-benchmark**](https://github.com/wickra-lib/wickra-benchmark) — reproducible, golden-verified benchmark suite — recompute any (strategy, dataset, report) in ten languages and confirm it byte-for-byte
-- [**wickra-strategy-ci**](https://github.com/wickra-lib/wickra-strategy-ci) — Jest for trading strategies: golden-pin the report, catch regressions in CI, property-test against fuzzed data
-- [**wickra-verify**](https://github.com/wickra-lib/wickra-verify) — confirm or refute a claimed backtest report against its strategy and data, in ten languages
-- [**wickra-proof**](https://github.com/wickra-lib/wickra-proof) — Proof-of-Backtest: deterministic (spec, data) → report + blake3 hash, recomputable byte-for-byte in ten languages
-- [**wickra-zk**](https://github.com/wickra-lib/wickra-zk) — prove a backtest zero-knowledge — on-chain-verifiable performance without revealing the data or the strategy
-- [**wickra-impact**](https://github.com/wickra-lib/wickra-impact) — the backtester that knows you would have moved the market: agent-based fills on the real historical L2 order book
-- [**wickra-darwin**](https://github.com/wickra-lib/wickra-darwin) — evolutionary strategy search at millions of backtests per second, mutating and crossing JSON specs across the 495-indicator space
-- [**wickra-gym**](https://github.com/wickra-lib/wickra-gym) — a Gymnasium-compatible, microstructure-aware backtest environment with O(1) steps for deterministic RL rollouts
-- [**wickra-feature-store**](https://github.com/wickra-lib/wickra-feature-store) — OHLCV and microstructure streams into ML-ready feature matrices over 495 O(1) streaming indicators
-- [**wickra-genome**](https://github.com/wickra-lib/wickra-genome) — a vector database of the whole market: every asset a 495-dim live vector, for similarity search, clustering and anomaly detection
-- [**wickra-timemachine**](https://github.com/wickra-lib/wickra-timemachine) — scrub the whole market like a video — every symbol, full order book, rewound to any moment via deterministic re-fold
-- [**wickra-synth**](https://github.com/wickra-lib/wickra-synth) — deterministic synthetic market microstructure: OHLCV, order book, trades and funding from a single seed
-- [**wickra-compile**](https://github.com/wickra-lib/wickra-compile) — compile a strategy spec into a standalone deployable: a WASM module, a self-contained binary, or a `no_std` artifact
-- [**wickra-embed**](https://github.com/wickra-lib/wickra-embed) — allocation-free, `no_std` streaming indicators for bare-metal and HFT, byte-for-byte identical to the core
-- [**wickra-pico**](https://github.com/wickra-lib/wickra-pico) — the O(1) indicator core running bare-metal on a $5 Raspberry Pi Pico — the LED blinks on the EMA cross
+- **`wickra-core` as a runtime dependency:**
+  [wickra-exchange](https://github.com/wickra-lib/wickra-exchange),
+  [wickra-backtest](https://github.com/wickra-lib/wickra-backtest),
+  [wickra-terminal](https://github.com/wickra-lib/wickra-terminal),
+  [wickra-screener](https://github.com/wickra-lib/wickra-screener),
+  [wickra-copilot](https://github.com/wickra-lib/wickra-copilot),
+  [wickra-shazam](https://github.com/wickra-lib/wickra-shazam),
+  [wickra-gym](https://github.com/wickra-lib/wickra-gym),
+  [wickra-feature-store](https://github.com/wickra-lib/wickra-feature-store),
+  [wickra-genome](https://github.com/wickra-lib/wickra-genome) and
+  [wickra-timemachine](https://github.com/wickra-lib/wickra-timemachine).
+- **Through the backtest engine** (`wickra-backtest` or `wickra-backtest-core`):
+  [wickra-impact](https://github.com/wickra-lib/wickra-impact),
+  [wickra-darwin](https://github.com/wickra-lib/wickra-darwin),
+  [wickra-benchmark](https://github.com/wickra-lib/wickra-benchmark),
+  [wickra-strategy-ci](https://github.com/wickra-lib/wickra-strategy-ci),
+  [wickra-verify](https://github.com/wickra-lib/wickra-verify),
+  [wickra-proof](https://github.com/wickra-lib/wickra-proof),
+  [wickra-zk](https://github.com/wickra-lib/wickra-zk) and
+  [wickra-compile](https://github.com/wickra-lib/wickra-compile).
+- **Through `wickra-exchange`:** [wickra-xray](https://github.com/wickra-lib/wickra-xray)
+  and [wickra-radar](https://github.com/wickra-lib/wickra-radar).
+- **As a check, not at run time:** [wickra-synth](https://github.com/wickra-lib/wickra-synth)
+  runs the indicators over a generated stream behind its optional `validate`
+  feature; [wickra-embed](https://github.com/wickra-lib/wickra-embed) is a
+  `no_std` re-implementation of a subset that its tests compare byte for byte
+  against `wickra-core`, and [wickra-pico](https://github.com/wickra-lib/wickra-pico)
+  runs that subset on a Raspberry Pi Pico.
+- **From npm, in the browser:** [wickra-playground](https://github.com/wickra-lib/wickra-playground)
+  loads `wickra-wasm` (and `wickra-backtest-wasm`).
 
 Docs live at [docs.wickra.org](https://docs.wickra.org) ([wickra-docs](https://github.com/wickra-lib/wickra-docs)); the marketing site and in-browser demo at [wickra.org](https://wickra.org) ([webpage](https://github.com/wickra-lib/webpage)).
 
@@ -535,8 +552,8 @@ A short orientation for first-time contributors:
   `crates/wickra-core/src/indicators/<name>.rs`, wire it into
   `indicators/mod.rs` and the crate root, and add reference-value tests,
   a `batch == streaming` equivalence test, and (where it makes sense) a
-  proptest. The four bindings inherit your indicator automatically once
-  you expose it in the language wrappers.
+  proptest. Regenerating the C ABI carries it into C, C++, C#, Go, Java
+  and R; the Python, Node.js and WASM wrappers need it added by hand.
 - **Fixing a numeric bug.** Add a failing test that pins the textbook value
   first, then fix the math. Property tests in `crates/wickra-core` catch
   most regressions; please don't disable them.
@@ -591,7 +608,7 @@ they do not predict the market. Any use of this library in a production
 trading context is at your own risk.
 
 The library is provided **as is**, without warranty of any kind; see
-[LICENSE](LICENSE) for the full terms.
+[License](#license) for the full terms.
 
 ---
 

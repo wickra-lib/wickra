@@ -109,7 +109,10 @@ impl Indicator for Tsi {
                     // Flat double-smoothed range: there is no momentum at all.
                     0.0
                 } else {
-                    100.0 * m / a
+                    // Divide first: when every momentum since the seed has
+                    // one sign both smoothings agree and the value is exactly
+                    // +/-100 (`100 * x / x` is not, #509).
+                    100.0 * (m / a)
                 };
                 self.current = Some(tsi);
                 Some(tsi)

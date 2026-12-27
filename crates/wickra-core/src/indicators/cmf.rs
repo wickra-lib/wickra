@@ -109,7 +109,10 @@ impl Indicator for ChaikinMoneyFlow {
             // No volume traded across the whole window — no flow to report.
             return Some(0.0);
         }
-        Some(self.mfv_sum / self.vol_sum)
+        // `|mfv| <= volume` bar by bar, but the running sums add and subtract
+        // and the multiplier itself rounds, so a window of bars closing on
+        // their high read 1.0000000000000053. Hold CMF to its [-1, 1] range.
+        Some((self.mfv_sum / self.vol_sum).clamp(-1.0, 1.0))
     }
 
     fn reset(&mut self) {

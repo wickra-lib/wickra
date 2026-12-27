@@ -113,13 +113,16 @@ impl Indicator for KasePermissionStochastic {
         let highest = self.window.iter().map(|w| w.0).fold(f64::MIN, f64::max);
         let lowest = self.window.iter().map(|w| w.1).fold(f64::MAX, f64::min);
         let raw_k = if highest > lowest {
-            100.0 * (candle.close - lowest) / (highest - lowest)
+            // Divide first: a close on the window high reads exactly 100.
+            100.0 * ((candle.close - lowest) / (highest - lowest))
         } else {
             50.0
         };
 
-        let fast = self.fast_ema.update(raw_k)?;
-        let slow = self.slow_ema.update(fast)?;
+        // `alpha * 100 + (1 - alpha) * 100` is not 100 for every smoothing
+        // period (22, 30, 47, ...), so both EMA lines are held to %K's range.
+        let fast = self.fast_ema.update(raw_k)?.clamp(0.0, 100.0);
+        let slow = self.slow_ema.update(fast)?.clamp(0.0, 100.0);
         Some(KasePermissionStochasticOutput { fast, slow })
     }
 

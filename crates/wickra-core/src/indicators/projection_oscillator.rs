@@ -75,7 +75,8 @@ impl Indicator for ProjectionOscillator {
         if width == 0.0 {
             return Some(50.0);
         }
-        Some(100.0 * (candle.close - bands.lower) / width)
+        // Divide first: a close on the upper band reads exactly 100.
+        Some(100.0 * ((candle.close - bands.lower) / width))
     }
 
     fn reset(&mut self) {

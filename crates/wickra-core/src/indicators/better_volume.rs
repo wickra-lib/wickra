@@ -108,7 +108,7 @@ impl Indicator for BetterVolume {
     fn update(&mut self, candle: Candle) -> Option<f64> {
         let range = candle.high - candle.low;
         let volume = candle.volume;
-        let churn = (range > 0.0).then(|| volume / range);
+        let churn = (range > 0.0).then_some(volume / range);
         if self.window.len() == self.period {
             self.window.pop_front();
         }

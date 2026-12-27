@@ -15,7 +15,7 @@
     <Authors>kingchenc</Authors>
     <Description>High-performance streaming technical-analysis indicators (515 indicators) for .NET, backed by the native Rust core via the Wickra C ABI.</Description>
     <PackageLicenseExpression>MIT OR Apache-2.0</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/wickra-lib/wickra</PackageProjectUrl>
+    <PackageProjectUrl>https://wickra.org</PackageProjectUrl>
     <RepositoryUrl>https://github.com/wickra-lib/wickra</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PackageTags>technical-analysis;indicators;trading;finance;streaming;ffi;native</PackageTags>
