@@ -1,17 +1,25 @@
 version: 2
-updates:
-  # Rust workspace (root Cargo.toml + all member crates).
-  - package-ecosystem: cargo
-    directory: "/"
+
+# One pull request a month for the whole repository: every entry below joins the group `all`. The schedule and the
+# commit message are the group's -- GitHub refuses a commit-message or a limit in an entry of a group -- and what an
+# entry leaves out is said there by its `ignore`. An entry with a limit of 0 stays outside: security updates alone.
+multi-ecosystem-groups:
+  all:
     schedule:
       interval: monthly
       time: "06:00"
       timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "deps(all)"
+
+updates:
+  # Rust workspace (root Cargo.toml + all member crates).
+  - package-ecosystem: cargo
+    directory: "/"
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(cargo)"
     # ureq is intentionally pinned to 2.x. ureq 3 unconditionally pulls
     # webpki-root-certs (CDLA-Permissive-2.0); the native-tls / OS-trust-store
     # setup in wickra-data deliberately avoids that licence. Block the major
@@ -19,15 +27,6 @@ updates:
     ignore:
       - dependency-name: "ureq"
         update-types: ["version-update:semver-major"]
-    groups:
-      # napi-rs (napi / napi-derive / napi-build) is a coordinated major
-      # migration that must move with @napi-rs/cli on the npm side — keep it in
-      # its own PR rather than bundled with unrelated crate bumps.
-      napi:
-        patterns: ["napi", "napi-derive", "napi-build"]
-      cargo:
-        patterns: ["*"]
-        exclude-patterns: ["napi", "napi-derive", "napi-build"]
 
   # The fuzz targets are their own cargo workspace -- the root Cargo.toml
   # excludes them -- so the cargo entry above does not reach fuzz/Cargo.lock.
@@ -35,15 +34,10 @@ updates:
   # while nothing watched them.
   - package-ecosystem: cargo
     directory: "/fuzz"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(cargo-fuzz)"
     # The fuzz lockfile resolves through a path dependency on the workspace, so
     # a proposal here can land in crates/wickra-data/Cargo.toml -- which is how
     # #425 arrived titled "/fuzz" while changing the main tree. ureq is pinned to
@@ -61,41 +55,22 @@ updates:
     # `update-types`, so ureq 2.x patches still arrive from there.
     ignore:
       - dependency-name: "ureq"
-    groups:
-      cargo-fuzz:
-        patterns: ["*"]
 
   # Node binding npm dependencies.
   - package-ecosystem: npm
     directory: "/bindings/node"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(npm)"
-    groups:
-      node-binding:
-        patterns: ["*"]
 
   # Python binding pip dependencies.
   - package-ecosystem: pip
     directory: "/bindings/python"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(pip)"
-    groups:
-      python-binding:
-        patterns: ["*"]
 
   # Hash-pinned CI/bench Python tooling under .github/requirements/. Each
   # <name>.in is the loose source; the matching hash-locked <name>.txt is the
@@ -146,18 +121,10 @@ updates:
   # the version comment after each pinned SHA and bumps both together).
   - package-ecosystem: github-actions
     directory: "/"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(actions)"
-    groups:
-      github-actions:
-        patterns: ["*"]
 
   # Java binding + examples (Maven). Tracks the C-ABI binding's build plugins
   # (e.g. central-publishing-maven-plugin) and the examples' dependencies,
@@ -168,18 +135,10 @@ updates:
       - "/bindings/java"
       - "/bindings/java/benchmarks"
       - "/examples/java"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(maven)"
-    groups:
-      maven:
-        patterns: ["*"]
 
   # C# binding (NuGet). The published Wickra.csproj is a thin C-ABI wrapper with
   # no external packages, but the test and benchmark projects pull xunit,
@@ -188,60 +147,31 @@ updates:
     directories:
       - "/bindings/csharp/Wickra.Tests"
       - "/bindings/csharp/benchmarks"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(nuget)"
-    groups:
-      nuget:
-        patterns: ["*"]
 
   # Node examples (npm) — separate from the binding's own package.json.
   - package-ecosystem: npm
     directory: "/examples/node"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(npm)"
-    groups:
-      node-examples:
-        patterns: ["*"]
 
   # Go modules: the binding (no external deps today, listed so a dependency
   # it grows is covered like the sibling repos') and the examples, which pull
   # coder/websocket.
   - package-ecosystem: gomod
     directory: "/bindings/go"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(gomod)"
   - package-ecosystem: gomod
     directory: "/examples/go"
-    schedule:
-      interval: monthly
-      time: "06:00"
-      timezone: "Etc/UTC"
-    open-pull-requests-limit: 10
+    multi-ecosystem-group: all
+    patterns: ["*"]
     cooldown:
       default-days: 7
-    commit-message:
-      prefix: "deps(gomod)"
-    groups:
-      go-examples:
-        patterns: ["*"]
