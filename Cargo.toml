@@ -36,7 +36,7 @@ rayon = "1"
 
 # Testing
 proptest = "1"
-approx = "0.5"
+approx = "0.7"
 criterion = { version = "0.8", features = ["html_reports"] }
 
 # Python binding
